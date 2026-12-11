@@ -195,8 +195,10 @@ ssh -L 3000:127.0.0.1:3000 <user>@<хост>   # затем открыть http:
    `/health` нужно сверить с `victorialogs --help`.
 3. **Quadlet-синтаксис** (`RequiresMountsFor=%h/containers`, `Secret=`, `AutoUpdate=`) —
    проверяется только реальным `systemctl --user daemon-reload` и запуском.
-4. **Поведение на конкретном хосте**: cgroup-делегирование rootless, SELinux-разметка,
-   маршрут хоста к сети `monitoring` (от него зависит `smoke.mjs`).
+4. **Поведение на конкретном хосте**: cgroup-делегирование rootless, SELinux-разметка.
+   Проверено на хосте: сеть `monitoring` — `Internal=true`, маршрута хоста на IP контейнеров
+   **нет** — поэтому `smoke.mjs` бьёт health-эндпоинты изнутри сети через
+   `podman exec grafana wget` (других образов с shell в стенде нет, они scratch).
 
 `scripts/validate.mjs` проверяет согласованность манифестов, профиль прав и подстановку
 плейсхолдеров, но не то, что их примет podman.
