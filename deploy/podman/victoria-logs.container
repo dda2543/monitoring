@@ -24,7 +24,8 @@ Exec=\
 User=65534:65534
 ReadOnly=true
 Tmpfs=/tmp:rw,noexec,nosuid,size=64m
-CapDrop=ALL
+# CapDrop как ключ quadlet появился позже нашей версии podman (5.4.2 не знает) — только через PodmanArgs.
+PodmanArgs=--cap-drop=ALL
 NoNewPrivileges=true
 PidsLimit=256
 MemoryLimit=@VLOGS_MEMORY_LIMIT@

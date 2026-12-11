@@ -205,7 +205,11 @@ for (const file of quadletFiles) {
   containers.set(name, { file: short, entries });
   if (!has(entries, 'ReadOnly', 'true')) err(short, 'нет ReadOnly=true');
   if (!has(entries, 'NoNewPrivileges', 'true')) err(short, 'нет NoNewPrivileges=true');
-  if (!has(entries, 'CapDrop', 'ALL')) err(short, 'нет CapDrop=ALL');
+  // CapDrop=ALL напрямую или через PodmanArgs --cap-drop=ALL: в quadlet podman 5.4.2
+  // ключ CapDrop неизвестен и роняет генератор, поэтому у нас форма PodmanArgs.
+  const capDropOk = has(entries, 'CapDrop', 'ALL') ||
+    allValues(entries, 'PodmanArgs').some((v) => /(^|\s)--cap-drop=ALL(\s|$)/.test(v));
+  if (!capDropOk) err(short, 'нет CapDrop=ALL (ни ключом, ни PodmanArgs --cap-drop=ALL)');
   if (!allValues(entries, 'MemoryLimit').length) err(short, 'нет MemoryLimit');
   if (!has(entries, 'MemorySwapLimit', '0')) err(short, 'нет MemorySwapLimit=0 (swap должен быть выключен)');
   if (!allValues(entries, 'PidsLimit').length) err(short, 'нет PidsLimit');
