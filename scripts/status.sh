@@ -10,11 +10,14 @@ for u in "${UNITS[@]}"; do
 done
 
 echo "=== контейнеры в сети monitoring ==="
+# {{.Size}} не используем: podman требует к нему --size и печатает ERRO без него.
 podman ps --filter network=monitoring \
-  --format '  {{.Names}}\t{{.Status}}\t{{.Size}}' 2>&1
+  --format '  {{.Names}}\t{{.Status}}' 2>&1
 
 echo "=== опубликованные порты (должна быть только Grafana на 127.0.0.1) ==="
-podman ps --filter network=monitoring --format '{{.Names}} {{.Ports}}' 2>&1 | grep -v ' $' || echo "  (пусто)"
+# {{.Ports}} показывает и EXPOSE образа («8428/tcp» без стрелки) — это не публикация.
+# Фактическая привязка к хосту узнаётся по «->».
+podman ps --filter network=monitoring --format '{{.Names}} {{.Ports}}' 2>&1 | grep -- '->' || echo "  (наружу не опубликовано ничего)"
 
 echo "=== объём данных ==="
 for v in vm-data vlogs-data grafana-data; do
