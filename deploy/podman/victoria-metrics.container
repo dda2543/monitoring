@@ -6,7 +6,7 @@ Description=monitoring: VictoriaMetrics
 RequiresMountsFor=%h/containers
 
 [Container]
-Image=docker.io/victoriametrics/victoria-metrics:v1.158.0
+Image=docker.io/victoriametrics/victoria-metrics:v1.158.0@sha256:7fa2cb7f90142f07695849f9ee06e66f2cfd62c514baa0dc639cab8f3f1d6b5e
 ContainerName=victoria-metrics
 Network=monitoring.network
 AutoUpdate=disabled

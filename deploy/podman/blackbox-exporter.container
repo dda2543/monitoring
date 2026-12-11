@@ -12,7 +12,7 @@ Description=monitoring: Blackbox Exporter
 RequiresMountsFor=%h/containers
 
 [Container]
-Image=docker.io/prom/blackbox-exporter:v0.30.0
+Image=docker.io/prom/blackbox-exporter:v0.30.0@sha256:11815421f9441dc610e64df062cef02a2ffdd2c5c5b6c26cd8ddbdf4cb35db57
 ContainerName=blackbox
 Network=monitoring.network
 AutoUpdate=disabled

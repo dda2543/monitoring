@@ -4,17 +4,18 @@
 # pull выбирает нужное сам. scripts/install.sh всё равно сверяет архитектуру скачанного
 # образа с архитектурой хоста и предупреждает при несовпадении.
 #
-# Теги подтверждены против реестра 2026-12-11 с хоста (podman search --list-tags):
-# актуальные community-стабильные на эту дату. Первичный набор был заявлен вслепую
-# (реестры из контейнера агента закрыты, CONNECT → 403) и содержал несуществующий
-# victoria-logs:v1.3.2 — так и надо относиться к любым «версиям из головы».
-# Осталось: проставить digest'ы (вывод scripts/pull-images.sh) и зафиксировать их
-# здесь и в .container-файлах — до этого поставка считается неподтверждённой.
+# Теги подтверждены против реестра 2026-12-11 с хоста (podman search --list-tags),
+# digest'ы сняты тем же хостом (podman inspect через pull-images.sh) 2026-12-11.
+# Первичный набор был заявлен вслепую (реестры из контейнера агента закрыты) и
+# содержал несуществующий victoria-logs:v1.3.2 — так и надо относиться к любым
+# «версиям из головы».
+# Digest'ы сняты на arm64; при переносе на другую архитектуру сверить заново.
+# .container-манифесты ссылаются на образы как tag@digest: digest решает, тег — для людей.
 
-docker.io/victoriametrics/victoria-metrics:v1.158.0
-docker.io/victoriametrics/victoria-logs:v1.56.0
-docker.io/grafana/grafana:13.4.0
-docker.io/prom/blackbox-exporter:v0.30.0
+docker.io/victoriametrics/victoria-metrics:v1.158.0  sha256:7fa2cb7f90142f07695849f9ee06e66f2cfd62c514baa0dc639cab8f3f1d6b5e
+docker.io/victoriametrics/victoria-logs:v1.56.0  sha256:f23fd3752b3c1e6ddac916ded98c9e5b08ad41808345c95e41283b36b846030e
+docker.io/grafana/grafana:13.4.0  sha256:29478ca8425f05ea44b0ddb1499d8fa856dcdbe272bf0ca2a225645d9436b1f9
+docker.io/prom/blackbox-exporter:v0.30.0  sha256:11815421f9441dc610e64df062cef02a2ffdd2c5c5b6c26cd8ddbdf4cb35db57
 
 # Плагин Grafana для VictoriaLogs (ставится офлайн, см. README):
 #   victorialogs-datasource — https://github.com/VictoriaMetrics/victorialogs-datasource
