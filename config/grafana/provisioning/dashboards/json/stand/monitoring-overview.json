@@ -356,6 +356,7 @@
       "id": 8,
       "type": "state-timeline",
       "title": "Состояние компонентов",
+      "description": "up по каждому job'у: 1 — жив (зелёный), 0 — лежит (красный). Цвета явно взяты из порогов (color.mode=thresholds) — без явного указания на Grafana 13.4 наблюдались перевёрнутые цвета.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
@@ -368,19 +369,24 @@
       },
       "fieldConfig": {
         "defaults": {
-          "mappings": {
-            "type": "value",
-            "options": {
-              "0": {
-                "color": "red",
-                "text": "нет"
-              },
-              "1": {
-                "color": "green",
-                "text": "жив"
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "red",
+                  "text": "нет"
+                },
+                "1": {
+                  "color": "green",
+                  "text": "жив"
+                }
               }
             }
-          },
+          ],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -393,6 +399,8 @@
               }
             ]
           },
+          "min": 0,
+          "max": 1,
           "custom": {
             "lineWidth": 0,
             "fillOpacity": 100
