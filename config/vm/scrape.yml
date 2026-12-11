@@ -46,13 +46,40 @@ scrape_configs:
       - target_label: __address__
         replacement: "blackbox:9115"
 
-  # --- внешние пробы: выключены, ждут решения владельца ---
-  # Включить можно только после двух вещей:
-  #   1. blackbox получает маршрут к цели (сейчас сеть Internal=true — наружу выхода нет);
-  #   2. цель вписана сюда. Прочие адреса blackbox не трогает.
-  # - job_name: probe_tcp_external
+  # --- внешние пробы и проекты: выключены, ждут решения владельца ---
+  # Сейчас стенд пробирует только сам себя: сеть monitoring — Internal=true, наружу выхода
+  # нет. Включить что-то из этого можно после двух вещей:
+  #   1. контейнер получил маршрут к цели (см. README, «Внешние пробы»);
+  #   2. цель вписана сюда, а её хост — в deploy/allowed-targets.local.txt. Прочие адреса
+  #      blackbox не трогает; сами адреса в репозитории не появляются.
+  #
+  # Проект — сервис вне стенда. Для него заводят два job'а: доступность через blackbox и
+  # собственные метрики. Метка project связывает их в один дашборд (json/projects/).
+  #
+  # Важно: метрики скрейпит victoria-metrics, а не blackbox, поэтому маршрут нужен обоим —
+  # одна вторая сеть на blackbox закрывает только доступность.
+  #
+  # - job_name: probe_tcp_example
   #   metrics_path: /probe
   #   params:
   #     module: ["tcp_connect"]
   #   static_configs:
-  #     - targets: []
+  #     - targets:
+  #         - "example.internal:8080"
+  #   relabel_configs:
+  #     - source_labels: [__address__]
+  #       target_label: __param_target
+  #     - source_labels: [__param_target]
+  #       target_label: instance
+  #     - target_label: __address__
+  #       replacement: "blackbox:9115"
+  #     - target_label: project
+  #       replacement: "example"
+  #
+  # - job_name: example_metrics
+  #   static_configs:
+  #     - targets:
+  #         - "example.internal:9101"
+  #   relabel_configs:
+  #     - target_label: project
+  #       replacement: "example"

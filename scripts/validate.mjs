@@ -17,11 +17,15 @@ const REPO_TOKEN = '@REPO_DIR@';
 // Цели, которые имеют право встречаться в scrape.yml: контейнеры стенда + localhost.
 // Всё остальное — списком в deploy/allowed-targets.txt (файл администратора, не репозитория:
 // в проекте не должно быть адресов конкретной инфраструктуры).
+// allowed-targets.local.txt — парная пара по образцу host.env / host.env.local: в нём
+// реальные адреса хоста и в .gitignore не попадает в историю. Трекаемый файл остаётся
+// документацией формата, локальный — рабочим списком.
 const KNOWN_CONTAINERS = new Set(['victoria-metrics', 'victorialogs', 'grafana', 'blackbox']);
 const KNOWN_OTHER = new Set(['localhost', '127.0.0.1']);
-const ALLOWED_TARGETS_FILE = path.join(ROOT, 'deploy', 'allowed-targets.txt');
-if (existsSync(ALLOWED_TARGETS_FILE)) {
-  for (const line of readFileSync(ALLOWED_TARGETS_FILE, 'utf8').split(/\r?\n/)) {
+for (const name of ['allowed-targets.txt', 'allowed-targets.local.txt']) {
+  const file = path.join(ROOT, 'deploy', name);
+  if (!existsSync(file)) continue;
+  for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
     const host = line.trim();
     if (host && !host.startsWith('#')) KNOWN_OTHER.add(host);
   }
@@ -194,8 +198,29 @@ function grafanaDatasources(file) {
     if (!current) continue;
     const type = line.match(/^\s+type:\s*(.+)$/);
     if (type) current.type = type[1].trim();
+    const uid = line.match(/^\s+uid:\s*(.+)$/);
+    if (uid) current.uid = uid[1].trim();
     const url = line.match(/^\s+url:\s*(.+)$/);
     if (url) current.url = url[1].trim();
+  }
+  return out;
+}
+
+// Провайдеры дашбордов: имя, папка, каталог с JSON. Разбор построчный, как везде здесь:
+// YAML-парсера в stdlib нет, а нужны ровно четыре ключа.
+function grafanaProviders(file) {
+  const out = [];
+  let current = null;
+  for (const line of stripComments(readFileSync(file, 'utf8'))) {
+    const name = line.match(/^\s*-\s+name:\s*(.+)$/);
+    if (name) { current = { name: name[1].trim() }; out.push(current); continue; }
+    if (!current) continue;
+    const folder = line.match(/^\s+folder:\s*(.*)$/);
+    if (folder) current.folder = folder[1].trim();
+    const p = line.match(/^\s+path:\s*(.+)$/);
+    if (p) current.path = p[1].trim();
+    const ffs = line.match(/^\s+foldersFromFilesStructure:\s*(.+)$/);
+    if (ffs) current.foldersFromFilesStructure = /^true$/i.test(ffs[1].trim());
   }
   return out;
 }
@@ -346,17 +371,146 @@ if (existsSync(scrapeFile)) {
 }
 
 const dsFile = path.join(ROOT, 'config/grafana/provisioning/datasources/datasources.yml');
-if (existsSync(dsFile)) {
-  for (const ds of grafanaDatasources(dsFile)) {
-    if (ds.type === 'victorialogs-datasource') {
-      warn(rel(dsFile), `datasource «${ds.name}» требует плагин victorialogs-datasource (офлайн-установка, см. README)`);
+const dsEntries = existsSync(dsFile) ? grafanaDatasources(dsFile) : [];
+for (const ds of dsEntries) {
+  if (ds.type === 'victorialogs-datasource') {
+    warn(rel(dsFile), `datasource «${ds.name}» требует плагин victorialogs-datasource (офлайн-установка, см. README)`);
+  }
+  if (ds.url) {
+    const host = ds.url.replace(/^\w+:\/\//, '').split(':')[0];
+    if (!KNOWN_CONTAINERS.has(host)) err(rel(dsFile), `datasource «${ds.name}»: хост «${host}» — не контейнер стенда`);
+  }
+}
+// uid'ы, на которые вправе ссылаться панели. Закоммеченный VictoriaLogs сюда не попадает
+// (stripComments его отсекает) — так и задумано: ссылаться на неподключённый datasource нельзя.
+const KNOWN_DS_UIDS = new Set(dsEntries.map((d) => d.uid).filter(Boolean));
+
+// ---------- дашборды Grafana ----------
+
+// Метрики, чьё присутствие в базе подтверждено: их эмтят VM и blackbox про самих себя, и
+// именно их сверяет scripts/metrics-inventory.mjs. Ставка на неподтверждённую метрику
+// выглядит как «No data», а не как ошибка, поэтому неизвестная метрика — предупреждение.
+const CONFIRMED_METRICS = new Set([
+  'up', 'probe_success', 'probe_duration_seconds', 'probe_success_timestamp', 'probe_ip_protocol',
+]);
+// Полного парсера PromQL здесь нет, поэтому функции вычитаем списком.
+const PROM_FUNCS = new Set([
+  'sum', 'avg', 'min', 'max', 'count', 'rate', 'irate', 'increase', 'histogram_quantile',
+  'label_replace', 'label_join', 'vector', 'time', 'by', 'without', 'offset', 'abs', 'absent',
+]);
+const DASH_UID_RE = /^[a-z0-9][a-z0-9-]*$/;
+const PROV_FILE = 'config/grafana/provisioning/dashboards/dashboards.yml';
+const PROV_CONTAINER_PREFIX = '/etc/grafana/provisioning';
+const PROV_REPO_DIR = path.join(ROOT, 'config', 'grafana', 'provisioning');
+
+// Те же запреты, что у scripts/check-portable.sh, но с указанием причины по месту.
+const DASH_FORBIDDEN = [
+  [/(^|[^0-9])192\.168\.[0-9]+\./, 'адрес из приватной подсети: значения хоста не живут в репозитории'],
+  [/(^|[^0-9])10\.[0-9]+\.[0-9]+\.[0-9]+\/24/, 'подсеть как данные'],
+  [/raspberrypi|localhost\.local/i, 'hostname конкретного хоста'],
+  [/\/home\/[a-z0-9][a-z0-9_-]*/, 'домашний путь конкретного пользователя'],
+  [/\/dev\/(sd[a-z]|mmcblk|nvme)|mmcblk[0-9]/, 'имя устройства конкретного железа'],
+  [/@[A-Z0-9_]+@/, 'плейсхолдер: render.sh подставляет только deploy/podman/, а в JSON он доедет до Grafana литералом'],
+];
+
+// Имена метрик из выражения: идентификатор перед «{» и одиночный идентификатор вне
+// селектора. Эвристика, достаточная для выражений, которые пишутся руками в панелях.
+function metricNames(expr) {
+  const names = new Set();
+  for (const m of expr.matchAll(/([a-zA-Z_:][a-zA-Z0-9_:]*)\s*\{/g)) names.add(m[1]);
+  for (const m of expr.matchAll(/(?:^|[(,\s])([a-zA-Z_:][a-zA-Z0-9_:]*)(?=[)\s,]|$)/g)) {
+    if (!PROM_FUNCS.has(m[1])) names.add(m[1]);
+  }
+  return [...names];
+}
+
+function walkJson(dir) {
+  const out = [];
+  const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walkJson(full));
+    // Только .json: файлы вида _template.json.example Grafana не грузит, и проверять
+    // содержательно их незачем — они и не должны быть валидным дашбордом.
+    else if (entry.name.endsWith('.json')) out.push(full);
+  }
+  return out;
+}
+
+function checkDashboards(dashDir, providers) {
+  for (const p of providers) {
+    if (!p.path) { err(PROV_FILE, `провайдер «${p.name}»: нет options.path — Grafana не знает, откуда читать`); continue; }
+    if (p.foldersFromFilesStructure && p.folder) {
+      err(PROV_FILE, `провайдер «${p.name}»: при foldersFromFilesStructure=true поле folder должно быть пустым`);
     }
-    if (ds.url) {
-      const host = ds.url.replace(/^\w+:\/\//, '').split(':')[0];
-      if (!KNOWN_CONTAINERS.has(host)) err(rel(dsFile), `datasource «${ds.name}»: хост «${host}» — не контейнер стенда`);
+    const local = p.path.replace(PROV_CONTAINER_PREFIX, PROV_REPO_DIR);
+    if (!existsSync(local)) {
+      err(PROV_FILE, `провайдер «${p.name}»: каталог ${p.path} не найден (в репозитории — ${rel(local)})`);
+    }
+  }
+  if (!existsSync(dashDir)) { err(PROV_FILE, `каталог дашбордов ${rel(dashDir)} не найден`); return; }
+
+  const seen = new Map();
+  for (const file of walkJson(dashDir)) {
+    const short = rel(file);
+    const raw = readFileSync(file, 'utf8');
+    raw.split(/\r?\n/).forEach((line, i) => {
+      for (const [re, why] of DASH_FORBIDDEN) {
+        if (re.test(line)) err(short, `строка ${i + 1}: ${why}`);
+      }
+    });
+
+    let dash;
+    try {
+      dash = JSON.parse(raw);
+    } catch (e) {
+      err(short, `JSON не разбирается (${e.message}) — Grafana пропустит файл молча`);
+      continue;
+    }
+
+    const base = path.basename(file, '.json');
+    if (!dash.title) err(short, 'нет title');
+    if (!dash.uid) {
+      err(short, 'нет uid — Grafana даст случайный, ссылки и алерт-правила на такой дашборд не завести');
+    } else if (dash.uid !== base) {
+      err(short, `uid «${dash.uid}» != имя файла «${base}»: uid обязан совпадать с именем файла`);
+    } else if (!DASH_UID_RE.test(dash.uid)) {
+      err(short, `uid «${dash.uid}» вне алфавита [a-z0-9][a-z0-9-]*`);
+    } else if (seen.has(dash.uid)) {
+      err(short, `uid «${dash.uid}» уже используется в ${seen.get(dash.uid)} — второй файл молча перетрёт первый`);
+    } else {
+      seen.set(dash.uid, short);
+    }
+
+    if (!Array.isArray(dash.panels) || !dash.panels.length) { err(short, 'нет panels или он пуст'); continue; }
+    if (!dash.refresh) warn(short, 'нет refresh — дашборд не будет обновляться сам');
+    if (!dash.time) warn(short, 'нет time — Grafana возьмёт интервал по умолчанию, он бывает избыточно большим');
+
+    for (const panel of dash.panels) {
+      if (panel.type === 'row') continue;
+      const label = `панель ${panel.id ?? 'без id'} «${panel.title ?? ''}»`;
+      if (!Array.isArray(panel.targets) || !panel.targets.length) {
+        warn(short, `${label}: нет targets — панель будет пустой`);
+        continue;
+      }
+      const uid = panel.datasource?.uid;
+      if (!uid) err(short, `${label}: нет datasource — панель поедет в datasource по умолчанию, а он может измениться`);
+      else if (!KNOWN_DS_UIDS.has(uid)) err(short, `${label}: datasource «${uid}» не описан в provisioning/datasources`);
+      for (const t of panel.targets) {
+        if (!t.expr || !String(t.expr).trim()) { warn(short, `${label}: пустой expr`); continue; }
+        for (const name of metricNames(String(t.expr))) {
+          if (!CONFIRMED_METRICS.has(name)) {
+            warn(short, `${label}: метрика «${name}» не подтверждена инвентаризацией — сверьте через scripts/metrics-inventory.mjs`);
+          }
+        }
+      }
     }
   }
 }
+
+const dashDir = path.join(ROOT, 'config/grafana/provisioning/dashboards');
+const dashProvidersFile = path.join(dashDir, 'dashboards.yml');
+checkDashboards(dashDir, existsSync(dashProvidersFile) ? grafanaProviders(dashProvidersFile) : []);
 
 // ---------- host.env: каждый плейсхолдер должен иметь значение ----------
 const KNOBS = new Set([...PLACEHOLDERS, 'MONITORING_DATA_DIR']);

@@ -136,12 +136,52 @@ ssh -L 3000:127.0.0.1:3000 <user>@<хост>   # затем открыть http:
 Исполняемые биты на скрипты не выставлены (сборка ведётся из окружения без права на
 `chmod`), поэтому запуск через `bash …` / `node …`.
 
+## Дашборды
+
+Дашборды — часть репозитория, а не результат кликов в UI: `allowUiUpdates=false` не даст
+правки в браузере уехать от файла, `disableDeletion=true` — удалить дашборд в обход git.
+Каталог `config/grafana/provisioning/dashboards/` примонтирован в контейнер только для
+чтения, Grafana перечитывает его раз в минуту — рестарт не нужен.
+
+| Дашборд | uid | Что показывает |
+|---|---|---|
+| Стенд: обзор | `monitoring-overview` | живость четырёх компонентов и результаты TCP-проб |
+| Стенд: VictoriaMetrics | `component-victoriametrics` | `up` и пробы до порта VM |
+| Стенд: VictoriaLogs | `component-victorialogs` | то же для VictoriaLogs |
+| Стенд: Grafana | `component-grafana` | то же для Grafana |
+| Стенд: Blackbox Exporter | `component-blackbox` | прощик и сводка по целям |
+
+Правила, за которыми следит `scripts/validate.mjs`:
+
+- **uid дашборда равен имени файла** — на uid заведутся алерт-правила и ссылки;
+- панель ссылается на datasource по uid (`victoriametrics`), а не «на тот, что по умолчанию»;
+- в запросах панелей — только метрики, чьё присутствие в базе подтверждено.
+
+Последний пункт объясняет пустые ряды. Панель, которая ссылается на метрику, которой в базе
+нет, не является ошибкой: она показывает «No data» и выглядит исправной. Поэтому ряды
+«Память и хранение» и «Проекты» оставлены пустыми и подписаны — их заполняют по выводу
+`scripts/metrics-inventory.mjs`, который снимает список имён метрик с живой базы:
+
+```bash
+node scripts/metrics-inventory.mjs   # на хосте со стендом; вывод короткий, его пересылают целиком
+```
+
+Дашборды проектов кладутся в `json/projects/` — один файл на проект. Шаблон лежит рядом с
+расширением `.example`: Grafana грузит только `*.json`, а валидный шаблон в провижининге
+был бы лишним дашбордом.
+
 ## Как добавить цель мониторинга
 
 1. В `config/vm/scrape.yml` — добавить `host:port` в нужный job (или завести новый job с `module`).
 2. Убедиться, что модуль существует в `config/blackbox/blackbox.yml`.
-3. `node scripts/validate.mjs` — он ловит несуществующие модули и цели вне сети.
-4. VM перечитывает конфиг сама (`--promscrape.configCheckInterval=60s`), перезапуск не нужен.
+3. Хост цели вписать в `deploy/allowed-targets.local.txt` (он в `.gitignore`) — иначе
+   `validate.mjs` считает цель чужой.
+4. `node scripts/validate.mjs` — он ловит несуществующие модули и цели вне сети.
+5. VM перечитывает конфиг сама (`--promscrape.configCheckInterval=60s`), перезапуск не нужен.
+
+Для проекта целиком — два job'а (доступность через blackbox и собственные метрики) с общей
+меткой `project`; оба закомментированных шаблона лежат в конце `config/vm/scrape.yml`,
+дашборд — из `json/projects/_template.json.example`.
 
 ## Внешние пробы — не включены, ждёт решения
 
@@ -155,6 +195,12 @@ ssh -L 3000:127.0.0.1:3000 <user>@<хост>   # затем открыть http:
 
 Флажок `Internal=true` в `deploy/podman/monitoring.network` — то место, где это решение
 записано физически.
+
+Одно уточнение, которое легко проглядеть: **второй сети только на blackbox хватает ровно на
+доступность**. Собственные метрики проекта скрейпит `victoria-metrics`, а не прощик, поэтому
+для `job`'а `<проект>_metrics` маршрут нужен и ей. Минимальный по поверхности вариант —
+вторая сеть у `blackbox` и `victoria-metrics`, а `monitoring` остаётся `Internal=true`:
+Grafana и VictoriaLogs наружу не смотрят вообще.
 
 ## VictoriaLogs в Grafana
 
@@ -208,15 +254,18 @@ ssh -L 3000:127.0.0.1:3000 <user>@<хост>   # затем открыть http:
 ```
 CLAUDE.md                     устав агента
 deploy/host.env               всё, что зависит от хоста (единственная точка настройки)
-deploy/allowed-targets.txt    хосты, которым разрешено быть целями проб
+deploy/allowed-targets.txt    хосты, которым разрешено быть целями проб (рабочий список — .local.txt)
 deploy/podman/                Quadlet: сеть, 4 контейнера, images.txt
 config/vm/scrape.yml          что мониторим (единственный источник правды)
 config/blackbox/blackbox.yml  модули проб (tcp/http, без ICMP)
-config/grafana/provisioning/  datasource'ы и provider дашбордов
-scripts/validate.mjs          офлайн-линт манифестов
+config/grafana/provisioning/  datasource'ы и провайдеры дашбордов
+  dashboards/json/stand/      дашборды стенда (uid = имя файла)
+  dashboards/json/projects/   дашборды проектов: один файл на проект
+scripts/validate.mjs          офлайн-линт манифестов, конфигов и дашбордов
 scripts/render.sh             подстановка плейсхолдеров (можно запускать вручную)
 scripts/install.sh            предпроверки хоста, секреты, volumes, запуск
 scripts/pull-images.sh        образы: pull или офлайн-load
 scripts/smoke.mjs             health-проверки + сквозная проба
+scripts/metrics-inventory.mjs что реально лежит в VM (откуда брать имена для панелей)
 scripts/status.sh             состояние стенда
 ```

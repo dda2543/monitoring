@@ -1,15 +1,36 @@
 apiVersion: 1
 
+# Два провайдера, а не foldersFromFilesStructure: связка folder: + path: уже работала
+# здесь и её поведение известно, а foldersFromFilesStructure из песочницы не проверить —
+# ошибка в нём стоила бы поездки на хост. Название папки задаётся здесь (это строка,
+# кириллица безопасна), каталоги на диске остаются ASCII.
+#
+# disableDeletion + allowUiUpdates=false: файл в репозитории — источник правды. Правка
+# в UI не уедет дальше браузера, удаление в обход git невозможно. Перезапуск Grafana не
+# нужен: updateIntervalSeconds перечитывает каталог раз в минуту.
+
 providers:
-  - name: monitoring
+  - name: monitoring-stand
     orgId: 1
-    folder: Monitoring
+    folder: Мониторинг
     type: file
     disableDeletion: true
     updateIntervalSeconds: 60
     allowUiUpdates: false
     options:
-      # Положить сюда dashboard'ы в JSON — подхватятся без перезапуска.
-      # Специально пусто: рисовать дашборд «вслепую», не видя реальных метрик, —
-      # способ получить красивый, но бесполезный файл.
-      path: /etc/grafana/provisioning/dashboards/json
+      # Дашборды самого стенда. uid файла должен совпадать с именем файла — это
+      # проверяет scripts/validate.mjs, на uid позже заведутся алерт-правила и ссылки.
+      path: /etc/grafana/provisioning/dashboards/json/stand
+
+  - name: monitoring-projects
+    orgId: 1
+    folder: Проекты
+    type: file
+    disableDeletion: true
+    updateIntervalSeconds: 60
+    allowUiUpdates: false
+    options:
+      # Один файл = один проект. Каталог пока пуст по делу: проекты живут на других
+      # машинах LAN, а маршрут к ним — решение владельца (README, «Внешние пробы»).
+      # Шаблон лежит рядом с расширением .example — Grafana грузит только *.json.
+      path: /etc/grafana/provisioning/dashboards/json/projects

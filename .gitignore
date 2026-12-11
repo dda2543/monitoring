@@ -8,6 +8,10 @@ images/*.tgz
 !deploy/host.env
 *.env.local
 deploy/host.env.local
+# Рабочий список целей администратора: адреса конкретной инфраструктуры в репозиторий
+# не едут, а сверять их validate.mjs должен с чем-то. Трекаемый allowed-targets.txt
+# остаётся документацией формата, локальный — рабочим списком.
+deploy/allowed-targets.local.txt
 run/
 .run/
 *.log
