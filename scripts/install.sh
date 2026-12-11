@@ -89,8 +89,7 @@ if [ -n "$BB_IMAGE" ]; then
   bb_rc=0
   bb_out="$(timeout 10 podman run --rm --network=none \
       -v "$REPO_DIR/config/blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro" \
-      "$BB_IMAGE" --config.file=/etc/blackbox/blackbox.yml \
-      --server.http.listen-addr=0.0.0.0:9115 --log.level=info 2>&1)" || bb_rc=$?
+      "$BB_IMAGE" --config.file=/etc/blackbox/blackbox.yml --log.level=info 2>&1)" || bb_rc=$?
   # 124/143 = процесс дожил до таймаута timeout, то есть конфиг разобран и сервер поднялся;
   # любой другой ненулевой код = упал на старте.
   if [ "$bb_rc" -eq 124 ] || [ "$bb_rc" -eq 143 ]; then
