@@ -76,20 +76,27 @@ while read -r img; do
   log "  есть: $img ($img_arch)"
 done < <(grep -vE '^[[:space:]]*(#|$)' "$IMAGES_FILE" | awk '{print $1}')
 
-# --- проверка конфигов самих компонентов -------------------------------
+# --- предстартовая проба blackbox ---------------------------------------
 # blackbox читает blackbox.yml строгим YAML: опечатка в имени ключа для него фатальна —
 # контейнер выходит с кодом 1, юнит краш-циклит, а журнал пользовательского systemd
-# читается не всегда. Ловим это здесь, до старта сервиса.
+# читается не всегда. Флага --check-config в образе v0.30.0 нет (проверено на хосте
+# 2026-12-11), поэтому проверка — «сухой старт» с теми же флагами, что в манифесте:
+# fatal при разборе конфига даёт exit 1 и текст ошибки прямо здесь, в терминале.
+# Сеть --network=none и ни одного опубликованного порта — проба ни с чем не конфликтует,
+# даже когда сервис уже работает.
 BB_IMAGE="$(grep -m1 '^Image=' "$REPO_DIR/deploy/podman/blackbox-exporter.container" | cut -d= -f2-)"
 if [ -n "$BB_IMAGE" ]; then
-  if bb_out="$(podman run --rm --network=none \
+  bb_rc=0
+  bb_out="$(timeout 10 podman run --rm --network=none \
       -v "$REPO_DIR/config/blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro" \
-      "$BB_IMAGE" --check-config --config.file=/etc/blackbox/blackbox.yml 2>&1)"; then
-    log "blackbox: конфиг принят blackbox (--check-config)"
-  elif printf '%s' "$bb_out" | grep -qi 'unknown\|not defined'; then
-    warn "этот образ blackbox не поддерживает --check-config — проверку конфига пропускаем"
+      "$BB_IMAGE" --config.file=/etc/blackbox/blackbox.yml \
+      --server.http.listen-addr=0.0.0.0:9115 --log.level=info 2>&1)" || bb_rc=$?
+  # 124/143 = процесс дожил до таймаута timeout, то есть конфиг разобран и сервер поднялся;
+  # любой другой ненулевой код = упал на старте.
+  if [ "$bb_rc" -eq 124 ] || [ "$bb_rc" -eq 143 ]; then
+    log "blackbox: сухой старт пережил 10 с — конфиг принят"
   else
-    die "blackbox отверг config/blackbox/blackbox.yml: $(printf '%s\n' "$bb_out" | tail -n 2)"
+    die "blackbox упал на сухом старте (rc=$bb_rc): $(printf '%s\n' "$bb_out" | tail -n 3)"
   fi
 fi
 
