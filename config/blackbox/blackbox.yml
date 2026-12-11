@@ -32,6 +32,6 @@ modules:
     timeout: 5s
     http:
       preferred_ip_protocol: ip4
-      fail_if_body_not_matched_regexp:
+      fail_if_body_not_matches_regexp:
         - "\"status\"\\s*:\\s*\"(ok|success)\""
       valid_status_codes: []

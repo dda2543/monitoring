@@ -76,6 +76,23 @@ while read -r img; do
   log "  есть: $img ($img_arch)"
 done < <(grep -vE '^[[:space:]]*(#|$)' "$IMAGES_FILE" | awk '{print $1}')
 
+# --- проверка конфигов самих компонентов -------------------------------
+# blackbox читает blackbox.yml строгим YAML: опечатка в имени ключа для него фатальна —
+# контейнер выходит с кодом 1, юнит краш-циклит, а журнал пользовательского systemd
+# читается не всегда. Ловим это здесь, до старта сервиса.
+BB_IMAGE="$(grep -m1 '^Image=' "$REPO_DIR/deploy/podman/blackbox-exporter.container" | cut -d= -f2-)"
+if [ -n "$BB_IMAGE" ]; then
+  if bb_out="$(podman run --rm --network=none \
+      -v "$REPO_DIR/config/blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro" \
+      "$BB_IMAGE" --check-config --config.file=/etc/blackbox/blackbox.yml 2>&1)"; then
+    log "blackbox: конфиг принят blackbox (--check-config)"
+  elif printf '%s' "$bb_out" | grep -qi 'unknown\|not defined'; then
+    warn "этот образ blackbox не поддерживает --check-config — проверку конфига пропускаем"
+  else
+    die "blackbox отверг config/blackbox/blackbox.yml: $(printf '%s\n' "$bb_out" | tail -n 2)"
+  fi
+fi
+
 # --- секреты ------------------------------------------------------------
 # Существующие не перетираем: перетирание secret_key разлогинивает Grafana,
 # а перетирание пароля молча ломает доступ.

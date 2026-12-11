@@ -112,6 +112,46 @@ function blackboxModules(file) {
   return mods;
 }
 
+// Известные ключи blackbox.yml (по README blackbox-exporter). Список может отставать от
+// версии образа, поэтому неизвестный ключ — предупреждение, а не ошибка. Смысл — ловить
+// опечатки в именах: blackbox читает конфиг strict-YAML, неизвестное поле для него
+// фатально (exit 1, краш-цикл юнита), а видно это только на хосте.
+const BB_MODULE_KEYS = new Set(['prober', 'timeout', 'http', 'tcp', 'icmp', 'dns', 'ssh', 'snmp', 'grpc']);
+const BB_SUBBLOCK_KEYS = {
+  http: new Set([
+    'auth_version', 'basic_auth', 'bearer_token', 'bearer_token_file', 'headers', 'body', 'body_file',
+    'follow_redirects', 'enable_http2', 'tls_config', 'ip_protocol_fallback', 'preferred_ip_protocol',
+    'method', 'no_proxy', 'proxy_url', 'fail_if_not_ssl', 'fail_if_ssl', 'fail_if_body_not_matches_regexp',
+    'fail_if_header_not_matches', 'skip_resolve_phase', 'valid_status_codes', 'valid_http_versions',
+    'compression', 'target_server_name', 'metrics_status_codes',
+  ]),
+  tcp: new Set(['tls_config', 'start_tls', 'query_response', 'ip_protocol_fallback', 'preferred_ip_protocol']),
+};
+
+function checkBlackboxKeys(file) {
+  let inModules = false;
+  let block = null; // текущий блок пробора внутри модуля: http, tcp, ...
+  for (const [i, raw] of readFileSync(file, 'utf8').split(/\r?\n/).entries()) {
+    if (!raw.trim() || raw.trim().startsWith('#')) continue;
+    const indent = raw.match(/^\s*/)[0].length;
+    if (indent === 0) { inModules = /^modules:\s*$/.test(raw); block = null; continue; }
+    if (!inModules) continue;
+    const m = raw.match(/^\s*([a-z_]+):/);
+    if (!m) continue;
+    const key = m[1];
+    if (indent === 2) { block = null; continue; } // имя модуля
+    if (indent === 4) {
+      if (!BB_MODULE_KEYS.has(key)) {
+        warn(rel(file), `строка ${i + 1}: неизвестный ключ модуля «${key}» — blackbox отвергнет конфиг`);
+      }
+      block = BB_SUBBLOCK_KEYS[key] ? key : null;
+    } else if (indent >= 6 && block && !BB_SUBBLOCK_KEYS[block].has(key)) {
+      warn(rel(file), `строка ${i + 1}: blackbox не знает ключ «${key}» в блоке «${block}» — проверьте написание`);
+      block = null; // потомки этого ключа — уже не наши подсказки
+    }
+  }
+}
+
 function scrapeTargets(file) {
   const lines = stripComments(readFileSync(file, 'utf8'));
   const targets = [];
@@ -286,6 +326,7 @@ if (!networkOk) err('deploy/podman', 'нет ни одного .network файл
 const bbFile = path.join(ROOT, 'config/blackbox/blackbox.yml');
 const modules = existsSync(bbFile) ? blackboxModules(bbFile) : new Set();
 if (!modules.size) err('config/blackbox/blackbox.yml', 'не найдено ни одного модуля');
+if (existsSync(bbFile)) checkBlackboxKeys(bbFile);
 
 const scrapeFile = path.join(ROOT, 'config/vm/scrape.yml');
 if (existsSync(scrapeFile)) {
