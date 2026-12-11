@@ -392,6 +392,11 @@ const KNOWN_DS_UIDS = new Set(dsEntries.map((d) => d.uid).filter(Boolean));
 // выглядит как «No data», а не как ошибка, поэтому неизвестная метрика — предупреждение.
 const CONFIRMED_METRICS = new Set([
   'up', 'probe_success', 'probe_duration_seconds', 'probe_success_timestamp', 'probe_ip_protocol',
+  // Подтверждены выводом scripts/metrics-inventory.mjs от 2026-12-11 — ровно те имена,
+  // которые стоят в панелях, а не весь список из вывода.
+  'process_resident_memory_bytes', 'go_memstats_alloc_bytes', 'go_goroutines',
+  'vm_free_disk_space_bytes', 'vm_free_disk_space_limit_bytes',
+  'vl_free_disk_space_bytes', 'vl_total_disk_space_bytes',
 ]);
 // Полного парсера PromQL здесь нет, поэтому функции вычитаем списком.
 const PROM_FUNCS = new Set([

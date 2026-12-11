@@ -678,6 +678,128 @@
       ]
     },
     {
+      "id": 15,
+      "type": "row",
+      "title": "Память и хранение",
+      "description": "RAM процессов компонентов и свободный диск глазами VictoriaMetrics. Имена подтверждены инвентаризацией 2026-12-11 (scripts/metrics-inventory.mjs).",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 23
+      }
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "RAM процессов компонентов",
+      "description": "process_resident_memory_bytes по каждому job'у — сколько ест процесс контейнера в cgroup, а не вся RAM хоста.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "process_resident_memory_bytes",
+          "legendFormat": "{{job}}"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Диск глазами VM: свободно и порог",
+      "description": "vm_free_disk_space_bytes против vm_free_disk_space_limit_bytes: когда свободно ниже порога, VM начинает удалять старые данные раньше срока.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "vm_free_disk_space_bytes{job=\"victoria-metrics\"}",
+          "legendFormat": "свободно"
+        },
+        {
+          "refId": "B",
+          "expr": "vm_free_disk_space_limit_bytes{job=\"victoria-metrics\"}",
+          "legendFormat": "порог minFreeDiskSpace"
+        }
+      ]
+    },
+    {
       "id": 14,
       "type": "row",
       "title": "Проекты",
@@ -687,7 +809,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 23
+        "y": 32
       }
     }
   ]

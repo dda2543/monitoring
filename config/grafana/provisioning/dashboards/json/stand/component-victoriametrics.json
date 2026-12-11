@@ -334,7 +334,7 @@
       "id": 8,
       "type": "row",
       "title": "Память и хранение",
-      "description": "Пусто намеренно: собственные метрики компонента (vm_*, vl_*, grafana_*, process_resident_memory_bytes) ещё не сверены с реальной базой. Их добавляет scripts/metrics-inventory.mjs — см. README, «Дашборды».",
+      "description": "Имена подтверждены инвентаризацией 2026-12-11 (scripts/metrics-inventory.mjs): process_resident_memory_bytes, go_memstats_alloc_bytes, vm_free_disk_space_bytes, vm_free_disk_space_limit_bytes.",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -342,6 +342,120 @@
         "x": 0,
         "y": 14
       }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Память процесса",
+      "description": "RAM процесса (RSS) и heap Go. RSS растёт до лимита контейнера — при упоре в него OOMKill выглядит как «компонент пропал».",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 15
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "process_resident_memory_bytes{job=\"victoria-metrics\"}",
+          "legendFormat": "RAM процесса (RSS)"
+        },
+        {
+          "refId": "B",
+          "expr": "go_memstats_alloc_bytes{job=\"victoria-metrics\"}",
+          "legendFormat": "heap Go"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Диск: свободно и порог",
+      "description": "vm_free_disk_space_bytes против vm_free_disk_space_limit_bytes: ниже порога VM начинает удалять данные раньше ретеншена.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 15
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "vm_free_disk_space_bytes{job=\"victoria-metrics\"}",
+          "legendFormat": "свободно"
+        },
+        {
+          "refId": "B",
+          "expr": "vm_free_disk_space_limit_bytes{job=\"victoria-metrics\"}",
+          "legendFormat": "порог minFreeDiskSpace"
+        }
+      ]
     }
   ]
 }
