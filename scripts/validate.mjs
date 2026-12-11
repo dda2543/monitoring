@@ -391,7 +391,9 @@ const KNOWN_DS_UIDS = new Set(dsEntries.map((d) => d.uid).filter(Boolean));
 // именно их сверяет scripts/metrics-inventory.mjs. Ставка на неподтверждённую метрику
 // выглядит как «No data», а не как ошибка, поэтому неизвестная метрика — предупреждение.
 const CONFIRMED_METRICS = new Set([
-  'up', 'probe_success', 'probe_duration_seconds', 'probe_success_timestamp', 'probe_ip_protocol',
+  // probe_success_timestamp здесь нет намеренно: инвентаризация 2026-12-12 (секция ПРОБЫ)
+  // показала, что blackbox его не эмтит — панели с ним убраны.
+  'up', 'probe_success', 'probe_duration_seconds', 'probe_ip_protocol',
   // Подтверждены выводом scripts/metrics-inventory.mjs от 2026-12-11 — ровно те имена,
   // которые стоят в панелях, а не весь список из вывода.
   'process_resident_memory_bytes', 'go_memstats_alloc_bytes', 'go_goroutines',

@@ -354,7 +354,7 @@
     },
     {
       "id": 8,
-      "type": "stateTimeline",
+      "type": "state-timeline",
       "title": "Состояние компонентов",
       "datasource": {
         "type": "prometheus",
@@ -584,65 +584,19 @@
       ]
     },
     {
-      "id": 12,
-      "type": "stat",
-      "title": "Время последней пробы",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "victoriametrics"
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 8,
-        "x": 16,
-        "y": 15
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "dateTimeSeconds",
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green"
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "min(probe_success_timestamp{job=\"probe_tcp_components\"})",
-          "instant": true,
-          "legendFormat": ""
-        }
-      ]
-    },
-    {
       "id": 13,
       "type": "stat",
       "title": "Среднее время пробы",
+      "description": "avg по всем tcp-целям. «Время последней пробы» здесь нет намеренно: blackbox не эмтит probe_success_timestamp (инвентаризация 2026-12-12).",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
       },
       "gridPos": {
-        "h": 4,
+        "h": 8,
         "w": 8,
         "x": 16,
-        "y": 19
+        "y": 15
       },
       "fieldConfig": {
         "defaults": {
