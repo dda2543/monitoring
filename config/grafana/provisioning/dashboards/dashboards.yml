@@ -1,0 +1,15 @@
+apiVersion: 1
+
+providers:
+  - name: monitoring
+    orgId: 1
+    folder: Monitoring
+    type: file
+    disableDeletion: true
+    updateIntervalSeconds: 60
+    allowUiUpdates: false
+    options:
+      # Положить сюда dashboard'ы в JSON — подхватятся без перезапуска.
+      # Специально пусто: рисовать дашборд «вслепую», не видя реальных метрик, —
+      # способ получить красивый, но бесполезный файл.
+      path: /etc/grafana/provisioning/dashboards/json

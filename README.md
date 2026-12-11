@@ -1,0 +1,214 @@
+# Стенд мониторинга: VictoriaMetrics + VictoriaLogs + Grafana + Blackbox
+
+Развёртывание на rootless podman, Quadlet-юниты, принцип минимальных прав.
+Устав агента и правила окружения — в [CLAUDE.md](CLAUDE.md).
+
+Репозиторий публичный, и он **не привязан к конкретному железу**: ни имён устройств,
+ни UUID дисков, ни hostname'ов, ни IP целевой машины. Всё, что зависит от хоста, —
+в `deploy/host.env` (см. «Конфигурация хоста»). Если вам попался экземпляр, где эти
+правила нарушены, это баг.
+
+## Состав
+
+| Компонент | Роль | Порт внутри сети | Наружу |
+|---|---|---|---|
+| VictoriaMetrics | метрики, хранит и скрейпит | `victoria-metrics:8428` | не публикуется |
+| VictoriaLogs | логи | `victorialogs:9428` | не публикуется |
+| Grafana | интерфейс | `grafana:3000` | `127.0.0.1:3000` |
+| Blackbox Exporter | пробы tcp/http | `blackbox:9115` | не публикуется |
+
+```
+                     только loopback
+   браузер ────────► 127.0.0.1:3000 ──► grafana ──► VictoriaMetrics (datasource)
+                                        grafana ──► VictoriaLogs   (нужен плагин)
+   ┌────────────────────── сеть monitoring, Internal=true ─────────────────────┐
+   │  victoria-metrics ──scrape──► blackbox ──probe──► цели из scrape.yml      │
+   │        ▲                                            (пока только свои)    │
+   └────────┴──────────────────────────────────────────────────────────────────┘
+```
+
+Сеть `Internal=true`: ни один контейнер не имеет маршрута наружу. Наружу смотрит только
+Grafana, и то на loopback.
+
+## Профиль безопасности
+
+Одинаков для всех контейнеров, отличия — в таблице ниже.
+
+| Мера | Значение | Зачем |
+|---|---|---|
+| Запуск | rootless podman, systemd `--user` | ни одного root-процесса на хосте |
+| `User=` | `65534` (VM, VL, blackbox), `472` (Grafana) | процесс в контейнере не root |
+| `CapDrop=ALL` | везде, `CapAdd` нет ни у кого | нет ICMP, нет монтирования, нет смены uid |
+| `NoNewPrivileges=true` | везде | ни setuid, ни execve с правами |
+| `ReadOnly=true` | везде | бинарники и конфиг неизменяемы во время работы |
+| `Tmpfs=/tmp:noexec,nosuid` | везде | единственное место для записи, без исполнения |
+| `MemorySwapLimit=0` + `MemoryLimit` | везде | нет swap-обхода лимита, нет забоя памяти хоста |
+| `PidsLimit` | 128…512 | fork-bomb упрётся в лимит, а не в хост |
+| `AutoUpdate=disabled` | везде | образ подменяется только руками человека |
+| `Secret=` (файл), не `Environment=` | Grafana | пароль не виден в `podman inspect` и в `/proc/*/environ` |
+| `PublishPort` | только `127.0.0.1:3000` | поверхность атаки — один порт на loopback |
+
+Отдельно про blackbox-exporter: это готовый SSRF-усилитель (по своей природе ходит по
+произвольным адресам). Поэтому у него нет опубликованного порта, он сидит в изолированной
+сети, а список целей задаёт не он, а `config/vm/scrape.yml`.
+
+## Требования к хосту
+
+podman ≥ 4.4 (Quadlet), systemd ≥ 248, user namespaces + `newuidmap`/`newgidmap`,
+node ≥ 18 (валидация и smoke-тесты). SELinux-хосты поддерживаются: bind-монтирования
+конфигов размечены `:z`.
+
+Отдельно — **контроллер памяти cgroup**. Манифесты задают `MemoryLimit` и
+`MemorySwapLimit=0`, и без контроллера memory их применить нельзя: podman такой контейнер
+не запустит. Проверить одной строкой:
+
+```bash
+grep -qw memory /sys/fs/cgroup/cgroup.controllers && echo ок || echo "memory выключен"
+```
+
+Если «выключен» — ищите `cgroup_disable=memory` в параметрах загрузки
+(на Raspberry Pi OS он стоит в `/boot/firmware/cmdline.txt` по умолчанию), убирайте токен
+и перезагружайтесь. `install.sh` проверяет это до установки и объясняет причину отказом,
+а не падением на середине.
+
+## Конфигурация хоста
+
+Единственная точка настройки — `deploy/host.env`. Там порты, подсеть внутренней сети,
+лимиты памяти, ретеншен и размещение данных. Свои значения кладите в
+`deploy/host.env.local` (он в `.gitignore`), чтобы не конфликтовать с апстримом:
+
+```bash
+# deploy/host.env.local
+MONITORING_DATA_DIR=/mnt/extdisk/monitoring
+VM_MEMORY_LIMIT=512m
+VLOGS_MEMORY_LIMIT=512m
+```
+
+После любой правки — `bash scripts/render.sh /tmp/render`, чтобы увидеть, что реально
+уедет в `~/.config/containers/systemd` (подстановка плейсхолдеров проверяется там же).
+
+Ключ `MONITORING_DATA_DIR` переключает размещение данных с named volumes на обычный
+каталог — см. следующий раздел.
+
+## Хост с корнем на флеш-носителе (SD/eMMC)
+
+Если корень живёт на SD-карте или eMMC, у стенда есть две точки деградации, и обе —
+про износ, а не про место:
+
+1. **Данные стенда.** VictoriaMetrics и VictoriaLogs пишут непрерывно. Ресурс SD-карты
+   измеряется сотнями гигабайт перезаписи, стенд съедает его за месяцы.
+   Решение: `MONITORING_DATA_DIR` на внешний носитель (USB-диск, SATA SSD). Точку
+   монтирования задаёт администратор вне репозитория — в проекте её нет.
+2. **Хранилище образов podman** (`~/.local/share/containers`) и **журнал systemd**.
+   `install.sh` предупреждает, если хранилище podman оказалось на разделе с `/`.
+   Переносится `storage.conf` (`graphroot`) и `journald.conf` (`Storage=volatile` —
+   журнал в RAM, что для такого хоста обычно и нужно).
+
+На хосте с обычным диском ничего из этого не требуется: по умолчанию всё лежит
+в named volumes podman, и это корректный вариант.
+
+## Установка
+
+```bash
+node scripts/validate.mjs        # офлайн-проверка манифестов, перед любым запуском
+bash scripts/pull-images.sh      # только на хосте с доступом к реестру
+bash scripts/install.sh          # секреты, volumes, юниты, запуск
+node scripts/smoke.mjs           # health + сквозная проба
+bash scripts/status.sh
+```
+
+`install.sh` идемпотентен: существующие секреты и данные не трогает. Проверяет по ходу
+cgroup v2, версию podman (≥ 4.4), наличие systemd-сессии, сумму лимитов памяти против
+RAM хоста и архитектуру скачанных образов.
+Пароль Grafana — из `GRAFANA_ADMIN_PASSWORD` или интерактивно; в истории shell не остаётся.
+
+Grafana слушает только `127.0.0.1`, поэтому с другой машины доступ туннелем:
+
+```bash
+ssh -L 3000:127.0.0.1:3000 <user>@<хост>   # затем открыть http://localhost:3000
+```
+
+Исполняемые биты на скрипты не выставлены (сборка ведётся из окружения без права на
+`chmod`), поэтому запуск через `bash …` / `node …`.
+
+## Как добавить цель мониторинга
+
+1. В `config/vm/scrape.yml` — добавить `host:port` в нужный job (или завести новый job с `module`).
+2. Убедиться, что модуль существует в `config/blackbox/blackbox.yml`.
+3. `node scripts/validate.mjs` — он ловит несуществующие модули и цели вне сети.
+4. VM перечитывает конфиг сама (`--promscrape.configCheckInterval=60s`), перезапуск не нужен.
+
+## Внешние пробы — не включены, ждёт решения
+
+Сейчас blackbox видит только соседей по сети, то есть сам стенд. Чтобы мониторить что-то
+снаружи, нужно одно из двух (оба — решение владельца):
+
+- **проброс цели внутрь сети** — для сервисов хоста: добавить в blackbox второй сетью
+  без `Internal` и прописать цели в `scrape.yml`;
+- **маршрут наружу** — снимает изоляцию и превращает blackbox в потенциальный SSRF-вектор;
+  тогда обязателен firewall-allowlist на хосте по списку из `scrape.yml`.
+
+Флажок `Internal=true` в `deploy/podman/monitoring.network` — то место, где это решение
+записано физически.
+
+## VictoriaLogs в Grafana
+
+Нужен плагин `victorialogs-datasource`. Он не ставится автоматически: `download.grafana.com`
+закрыт, а скачивание плагинов в рантайме — ещё и канал доставки кода в контейнер.
+Порядок: скачать zip на машине с доступом, положить в `grafana-data/plugins/victorialogs-datasource/`,
+раскомментировать datasource в `config/grafana/provisioning/datasources/datasources.yml`,
+перезапустить Grafana.
+
+## Хранение
+
+Значения по умолчанию из `deploy/host.env` — их менять там же:
+
+| Что | Ретеншен | Лимит памяти |
+|---|---|---|
+| метрики (VM) | `VM_RETENTION` = 90 суток | `VM_MEMORY_LIMIT` = 1g |
+| логи (VL) | `VLOGS_RETENTION` = 14 суток | `VLOGS_MEMORY_LIMIT` = 1g |
+| Grafana | — | `GRAFANA_MEMORY_LIMIT` = 512m |
+| blackbox | — | `BLACKBOX_MEMORY_LIMIT` = 128m |
+
+Сумма лимитов — это то, сколько стенд попросит у хоста; `install.sh` сверяет её с RAM
+и отказывается ставиться, если не помещается. На машине с 1–2 GB памяти начинайте с 512m/512m/256m/64m.
+
+Данные — в named volumes `vm-data`, `vlogs-data`, `grafana-data`, либо в каталоге из
+`MONITORING_DATA_DIR`. Логи контейнеров идут в journald (`journalctl --user -u grafana.service`),
+файловых логов стенд не плодит.
+
+## Что пока не подтверждено
+
+Честный список: манифесты ни разу не выполнялись. Собрать их можно было и без podman,
+а вот проверить — нет.
+
+1. **Версии образов.** Из окружения, где ведётся репозиторий, реестры недоступны, pull
+   невозможен. Теги в `deploy/podman/images.txt` заявлены, но не проверены; digest'ы не
+   зафиксированы. Первый запуск на хосте с доступом это и исправит (`pull-images.sh`).
+2. **Флаги VictoriaLogs.** Набор ключей `-retentionPeriod`, `-httpListenAddr` и health-путь
+   `/health` нужно сверить с `victorialogs --help`.
+3. **Quadlet-синтаксис** (`RequiresMountsFor=%h/containers`, `Secret=`, `AutoUpdate=`) —
+   проверяется только реальным `systemctl --user daemon-reload` и запуском.
+4. **Поведение на конкретном хосте**: cgroup-делегирование rootless, SELinux-разметка,
+   маршрут хоста к сети `monitoring` (от него зависит `smoke.mjs`).
+
+`scripts/validate.mjs` проверяет согласованность манифестов, профиль прав и подстановку
+плейсхолдеров, но не то, что их примет podman.
+
+## Структура
+
+```
+CLAUDE.md                     устав агента
+deploy/host.env               всё, что зависит от хоста (единственная точка настройки)
+deploy/allowed-targets.txt    хосты, которым разрешено быть целями проб
+deploy/podman/                Quadlet: сеть, 4 контейнера, images.txt
+config/vm/scrape.yml          что мониторим (единственный источник правды)
+config/blackbox/blackbox.yml  модули проб (tcp/http, без ICMP)
+config/grafana/provisioning/  datasource'ы и provider дашбордов
+scripts/validate.mjs          офлайн-линт манифестов
+scripts/render.sh             подстановка плейсхолдеров (можно запускать вручную)
+scripts/install.sh            предпроверки хоста, секреты, volumes, запуск
+scripts/pull-images.sh        образы: pull или офлайн-load
+scripts/smoke.mjs             health-проверки + сквозная проба
+scripts/status.sh             состояние стенда
+```

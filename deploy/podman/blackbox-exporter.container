@@ -1,0 +1,43 @@
+# Blackbox Exporter — пробы tcp/http.
+#
+# Это единственный компонент, который по своей природе обращается к произвольным адресам,
+# то есть готовый SSRF-усилитель. Отсюда три ограничения:
+#   1. порт не публикуется на хост — пробировать может только VictoriaMetrics из сети monitoring;
+#   2. сеть Internal=true — наружу отсюда не выйти;
+#   3. модулей ICMP нет, поэтому CapAdd нет вообще (ping потребовал бы CAP_NET_RAW).
+# Список целей, которые VM реально пробирует, задан в config/vm/scrape.yml.
+
+[Unit]
+Description=monitoring: Blackbox Exporter
+RequiresMountsFor=%h/containers
+
+[Container]
+Image=docker.io/prom/blackbox-exporter:v0.30.0
+ContainerName=blackbox
+Network=monitoring.network
+AutoUpdate=disabled
+
+Volume=@REPO_DIR@/config/blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro,z
+
+Exec=\
+  --config.file=/etc/blackbox/blackbox.yml \
+  --server.http.listen-addr=0.0.0.0:9115 \
+  --log.level=info
+
+# --- минимальные права: capabilities нет вообще ---
+User=65534:65534
+ReadOnly=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=16m
+CapDrop=ALL
+NoNewPrivileges=true
+PidsLimit=128
+MemoryLimit=@BLACKBOX_MEMORY_LIMIT@
+MemorySwapLimit=0
+
+[Service]
+Restart=always
+RestartSec=5s
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=default.target

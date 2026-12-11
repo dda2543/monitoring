@@ -1,0 +1,20 @@
+# Список образов стенда. Формат: <image:tag>[  sha256:<digest>]
+#
+# Все четыре образа публикуются мультиархитектурно (amd64 и arm64), так что на ARM-хосте
+# pull выбирает нужное сам. scripts/install.sh всё равно сверяет архитектуру скачанного
+# образа с архитектурой хоста и предупреждает при несовпадении.
+#
+# Теги подтверждены против реестра 2026-12-11 с хоста (podman search --list-tags):
+# актуальные community-стабильные на эту дату. Первичный набор был заявлен вслепую
+# (реестры из контейнера агента закрыты, CONNECT → 403) и содержал несуществующий
+# victoria-logs:v1.3.2 — так и надо относиться к любым «версиям из головы».
+# Осталось: проставить digest'ы (вывод scripts/pull-images.sh) и зафиксировать их
+# здесь и в .container-файлах — до этого поставка считается неподтверждённой.
+
+docker.io/victoriametrics/victoria-metrics:v1.158.0
+docker.io/victoriametrics/victoria-logs:v1.56.0
+docker.io/grafana/grafana:13.4.0
+docker.io/prom/blackbox-exporter:v0.30.0
+
+# Плагин Grafana для VictoriaLogs (ставится офлайн, см. README):
+#   victorialogs-datasource — https://github.com/VictoriaMetrics/victorialogs-datasource

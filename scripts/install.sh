@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Установка стенда мониторинга в rootless podman (Quadlet + systemd --user).
+#
+# Идемпотентна: повторный запуск не трогает данные и не пересоздаёт существующие секреты.
+# Запускать от обычного пользователя, НЕ от root.
+#
+# Значения, зависящие от хоста, берутся из deploy/host.env (и, если есть, host.env.local) —
+# в манифестах их значений нет.
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+QUADLET_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd"
+IMAGES_FILE="$REPO_DIR/deploy/podman/images.txt"
+HOST_ENV="$REPO_DIR/deploy/host.env"
+HOST_ENV_LOCAL="$REPO_DIR/deploy/host.env.local"
+UNITS=(victoria-metrics victoria-logs grafana blackbox-exporter)
+
+log() { printf '%s\n' "$*"; }
+warn() { printf 'ПРЕДУПРЕЖДЕНИЕ: %s\n' "$*" >&2; }
+die() { printf 'ОШИБКА: %s\n' "$*" >&2; exit 1; }
+
+# --- предпроверки -------------------------------------------------------
+command -v podman    >/dev/null 2>&1 || die "podman не установлен"
+command -v systemctl >/dev/null 2>&1 || die "нужен systemd (юниты запускаются через --user)"
+command -v node      >/dev/null 2>&1 || die "нужен node — на нём валидация и smoke-тесты"
+[ "$(id -u)" -ne 0 ] || die "не запускайте от root: всё рассчитано на rootless"
+podman info >/dev/null 2>&1 || die "podman не отвечает (rootless требует newuidmap/newgidmap и user namespaces)"
+[ -n "${XDG_RUNTIME_DIR:-}" ] || die "нет XDG_RUNTIME_DIR: нужен вход через systemd-сессию (не raw su)"
+
+[ "$(stat -fc %T /sys/fs/cgroup 2>/dev/null)" = "cgroup2fs" ] || die "нужен cgroup v2"
+
+# Без контроллера memory поданы быть не могут: MemoryLimit/MemorySwapLimit из манифестов
+# в этом случае podman не примет. Часто встречается на Raspberry Pi OS, где memory-
+# контроллер выключён параметром ядра по умолчанию.
+if ! grep -qw memory /sys/fs/cgroup/cgroup.controllers 2>/dev/null; then
+  warn "в cgroup нет контроллера memory — лимиты памяти применены не будут"
+  die "лимиты памяти заданы в deploy/host.env, но контроллер memory отключён ($(tr ' ' '\n' < /proc/cmdline | grep '^cgroup_disable=' || echo 'причина не в cmdline')). Включите его (уберите cgroup_disable=memory из параметров загрузки и перезагрузитесь) — иначе контейнеры останутся без ограничения памяти."
+fi
+
+PODMAN_VER="$(podman info --format '{{.Version.Version}}' 2>/dev/null || echo 0.0)"
+[ "$(printf '%s\n4.4\n' "$PODMAN_VER" | sort -V | head -1)" = "4.4" ] ||
+  die "podman $PODMAN_VER слишком старый: Quadlet требует >= 4.4"
+
+log "хост: $(uname -s) $(uname -m), podman $PODMAN_VER"
+
+node "$REPO_DIR/scripts/validate.mjs" || die "валидация манифестов не прошла — сначала исправьте ошибки"
+
+# --- конфигурация хоста -------------------------------------------------
+[ -f "$HOST_ENV" ] || die "нет $HOST_ENV"
+set -a
+# shellcheck disable=SC1090
+. "$HOST_ENV"
+if [ -f "$HOST_ENV_LOCAL" ]; then . "$HOST_ENV_LOCAL"; fi
+set +a
+
+to_mb() { case "$1" in
+  *g) echo $(( ${1%g} * 1024 )) ;;
+  *m) echo "${1%m}" ;;
+  *)  echo 0 ;;
+esac; }
+NEED_MB=$(( $(to_mb "$VM_MEMORY_LIMIT") + $(to_mb "$VLOGS_MEMORY_LIMIT") +
+             $(to_mb "$GRAFANA_MEMORY_LIMIT") + $(to_mb "$BLACKBOX_MEMORY_LIMIT") ))
+AVAIL_MB=$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)
+[ "$NEED_MB" -le "$AVAIL_MB" ] ||
+  die "лимиты памяти в host.env ($NEED_MB MB) не помещаются в RAM хоста ($AVAIL_MB MB) — уменьшите их в deploy/host.env"
+log "память: лимиты стенда ${NEED_MB} MB из ${AVAIL_MB} MB доступных"
+
+# --- образы -------------------------------------------------------------
+log "Проверка образов..."
+ARCH_WANT="$(uname -m)"; case "$ARCH_WANT" in x86_64) ARCH_WANT=amd64 ;; aarch64) ARCH_WANT=arm64 ;; esac
+while read -r img; do
+  [ -n "$img" ] || continue
+  podman image exists "$img" 2>/dev/null || die "нет образа $img — выполните scripts/pull-images.sh или scripts/pull-images.sh --offline"
+  img_arch="$(podman image inspect --format '{{.Architecture}}' "$img" 2>/dev/null || echo unknown)"
+  [ "$img_arch" = "$ARCH_WANT" ] || warn "образ $img имеет архитектуру $img_arch, а хост — $ARCH_WANT"
+  log "  есть: $img ($img_arch)"
+done < <(grep -vE '^[[:space:]]*(#|$)' "$IMAGES_FILE" | awk '{print $1}')
+
+# --- секреты ------------------------------------------------------------
+# Существующие не перетираем: перетирание secret_key разлогинивает Grafana,
+# а перетирание пароля молча ломает доступ.
+ensure_secret() {
+  local name="$1" value=""
+  if podman secret ls --format '{{.Name}}' 2>/dev/null | grep -qx "$name"; then
+    log "секрет $name уже существует — не трогаем"
+    return
+  fi
+  case "$name" in
+    grafana_admin_password)
+      value="${GRAFANA_ADMIN_PASSWORD:-}"
+      if [ -z "$value" ]; then
+        read -rs -p "Пароль администратора Grafana: " value; printf '\n'
+      fi ;;
+    grafana_secret_key)
+      value="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')" ;;
+  esac
+  [ -n "$value" ] || die "не задан $name: передайте GRAFANA_ADMIN_PASSWORD или запустите из терминала"
+  printf '%s' "$value" | podman secret create "$name" -
+  value=""
+  log "секрет $name создан"
+}
+ensure_secret grafana_secret_key
+ensure_secret grafana_admin_password
+
+# --- размещение данных --------------------------------------------------
+# Два режима: named volumes (по умолчанию) или каталог из MONITORING_DATA_DIR.
+# Второй нужен, когда корень хоста на флеш-носителе: тогда каталог указывают на внешний
+# диск, и износ носителя от записи метрик уходит с SD-карты.
+DATA_MODE="named volumes"
+mount_device_of() { stat -c %d "$1" 2>/dev/null || echo none; }
+ROOT_DEV="$(mount_device_of /)"
+
+ensure_volume() {
+  local name="$1" uid="$2" mp
+  podman volume inspect "$name" >/dev/null 2>&1 || podman volume create "$name" >/dev/null
+  mp="$(podman volume inspect --format '{{.Mountpoint}}' "$name")"
+  podman unshare chown "$uid:$uid" "$mp"
+}
+
+if [ -n "${MONITORING_DATA_DIR:-}" ]; then
+  DATA_MODE="каталог $MONITORING_DATA_DIR"
+  mkdir -p "$MONITORING_DATA_DIR"/{vm,vlogs,grafana} || die "не удалось создать $MONITORING_DATA_DIR"
+  [ "$(mount_device_of "$MONITORING_DATA_DIR")" != "$ROOT_DEV" ] ||
+    warn "каталог данных на том же разделе, что и /; для флеш-носителя в корне это износ — см. README"
+  podman unshare chown 65534:65534 "$MONITORING_DATA_DIR/vm" "$MONITORING_DATA_DIR/vlogs"
+  podman unshare chown 472:472 "$MONITORING_DATA_DIR/grafana"
+  log "данные: $DATA_MODE"
+else
+  ensure_volume vm-data 65534
+  ensure_volume vlogs-data 65534
+  ensure_volume grafana-data 472
+  GRAPH_ROOT="$(podman info --format '{{.Store.GraphRoot}}' 2>/dev/null || echo)"
+  if [ -n "$GRAPH_ROOT" ] && [ "$(mount_device_of "$GRAPH_ROOT")" = "$ROOT_DEV" ]; then
+    warn "хранилище podman ($GRAPH_ROOT) на том же разделе, что и /. Если корень на SD/eMMC —"
+    warn "метрики и логи пишутся на флеш-носитель. Выход: MONITORING_DATA_DIR в host.env"
+    warn "или перенос хранилища podman (см. README, «Износ носителя»)."
+  fi
+  log "данные: $DATA_MODE"
+fi
+
+# --- установка Quadlet ---------------------------------------------------
+# Подстановка плейсхолдеров живёт в render.sh — он же проверяет, что не осталось ничего
+# неподставленного.
+mkdir -p "$QUADLET_DIR"
+bash "$REPO_DIR/scripts/render.sh" "$QUADLET_DIR" || die "рендер манифестов не удался"
+log "манифесты установлены в $QUADLET_DIR (данные: $DATA_MODE)"
+
+systemctl --user daemon-reload
+systemctl --user start "${UNITS[@]}"
+systemctl --user enable "${UNITS[@]}" >/dev/null 2>&1 || true
+
+log ""
+log "Готово. Наружу слушается только Grafana на 127.0.0.1:$GRAFANA_HOST_PORT."
+log "  с другой машины: ssh -L $GRAFANA_HOST_PORT:127.0.0.1:$GRAFANA_HOST_PORT $(id -un)@<хост>"
+log "  проверка:   bash scripts/status.sh && node scripts/smoke.mjs"
+log "  логи:       journalctl --user -u grafana.service -f"
+log "  пережить logout: loginctl enable-linger $(id -un)"

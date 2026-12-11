@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Рендер Quadlet-манифестов: подставляет путь репозитория и значения из deploy/host.env.
+#
+#   bash scripts/render.sh <каталог-назначения>
+#
+# Вызывается из install.sh, но полезен и сам по себе — посмотреть, что реально уедет
+# в ~/.config/containers/systemd, не запуская установку. Проверка «не осталось ли
+# @PLACEHOLDER@» здесь, а не в install.sh: так она работает и в ручном прогоне.
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT="${1:?usage: render.sh <каталог-назначения>}"
+HOST_ENV="$REPO_DIR/deploy/host.env"
+HOST_ENV_LOCAL="$REPO_DIR/deploy/host.env.local"
+
+[ -f "$HOST_ENV" ] || { printf 'ОШИБКА: нет %s\n' "$HOST_ENV" >&2; exit 1; }
+set -a
+# shellcheck disable=SC1090
+. "$HOST_ENV"
+if [ -f "$HOST_ENV_LOCAL" ]; then . "$HOST_ENV_LOCAL"; fi
+set +a
+
+SUBST=( -e "s|@REPO_DIR@|$REPO_DIR|g"
+        -e "s|@GRAFANA_HOST_PORT@|${GRAFANA_HOST_PORT:?host.env: нет GRAFANA_HOST_PORT}|g"
+        -e "s|@MONITORING_SUBNET@|${MONITORING_SUBNET:?host.env: нет MONITORING_SUBNET}|g"
+        -e "s|@MONITORING_GATEWAY@|${MONITORING_GATEWAY:?host.env: нет MONITORING_GATEWAY}|g"
+        -e "s|@VM_MEMORY_LIMIT@|${VM_MEMORY_LIMIT:?host.env: нет VM_MEMORY_LIMIT}|g"
+        -e "s|@VLOGS_MEMORY_LIMIT@|${VLOGS_MEMORY_LIMIT:?host.env: нет VLOGS_MEMORY_LIMIT}|g"
+        -e "s|@GRAFANA_MEMORY_LIMIT@|${GRAFANA_MEMORY_LIMIT:?host.env: нет GRAFANA_MEMORY_LIMIT}|g"
+        -e "s|@BLACKBOX_MEMORY_LIMIT@|${BLACKBOX_MEMORY_LIMIT:?host.env: нет BLACKBOX_MEMORY_LIMIT}|g"
+        -e "s|@VM_RETENTION@|${VM_RETENTION:?host.env: нет VM_RETENTION}|g"
+        -e "s|@VLOGS_RETENTION@|${VLOGS_RETENTION:?host.env: нет VLOGS_RETENTION}|g" )
+
+# Каталог данных вместо named volumes — для хостов, где корень на флеш-носителе.
+if [ -n "${MONITORING_DATA_DIR:-}" ]; then
+  SUBST+=( -e "s|^Volume=vm-data:/storage.*|Volume=${MONITORING_DATA_DIR}/vm:/storage:z|"
+           -e "s|^Volume=vlogs-data:/storage.*|Volume=${MONITORING_DATA_DIR}/vlogs:/storage:z|"
+           -e "s|^Volume=grafana-data:/var/lib/grafana.*|Volume=${MONITORING_DATA_DIR}/grafana:/var/lib/grafana:z|" )
+fi
+
+mkdir -p "$OUT"
+for f in "$REPO_DIR"/deploy/podman/*.network "$REPO_DIR"/deploy/podman/*.container; do
+  sed "${SUBST[@]}" "$f" > "$OUT/$(basename "$f")"
+done
+
+if grep -lE '@[A-Z0-9_]+@' "$OUT"/*.network "$OUT"/*.container >/dev/null 2>&1; then
+  echo "ОШИБКА: остались неподставленные плейсхолдеры:" >&2
+  grep -nE '@[A-Z0-9_]+@' "$OUT"/*.network "$OUT"/*.container >&2
+  exit 1
+fi
+
+echo "рендер в $OUT готов; данные: ${MONITORING_DATA_DIR:-named volumes}; Grafana: 127.0.0.1:${GRAFANA_HOST_PORT}"

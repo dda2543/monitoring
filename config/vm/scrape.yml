@@ -1,0 +1,58 @@
+# Конфиг скрейпинга VictoriaMetrics (-promscrape.config).
+#
+# Это единственный файл, который определяет, ЧТО именно мониторится. blackbox-exporter
+# сам ничего не выбирает — он пробит ровно то, что сюда вписано, и только из сети monitoring.
+
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  external_labels:
+    stack: monitoring
+
+scrape_configs:
+  # --- метрики самих компонентов ---
+  - job_name: victoria-metrics
+    static_configs:
+      # VM в собственной network namespace: localhost для неё — она сама.
+      - targets: ["localhost:8428"]
+
+  - job_name: victorialogs
+    static_configs:
+      - targets: ["victorialogs:9428"]
+
+  - job_name: grafana
+    static_configs:
+      - targets: ["grafana:3000"]
+
+  - job_name: blackbox
+    static_configs:
+      - targets: ["blackbox:9115"]
+
+  # --- пробы живости компонентов через blackbox (self-monitoring без лишних прав) ---
+  - job_name: probe_tcp_components
+    metrics_path: /probe
+    params:
+      module: ["tcp_connect"]
+    static_configs:
+      - targets:
+          - "victoria-metrics:8428"
+          - "victorialogs:9428"
+          - "grafana:3000"
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: "blackbox:9115"
+
+  # --- внешние пробы: выключены, ждут решения владельца ---
+  # Включить можно только после двух вещей:
+  #   1. blackbox получает маршрут к цели (сейчас сеть Internal=true — наружу выхода нет);
+  #   2. цель вписана сюда. Прочие адреса blackbox не трогает.
+  # - job_name: probe_tcp_external
+  #   metrics_path: /probe
+  #   params:
+  #     module: ["tcp_connect"]
+  #   static_configs:
+  #     - targets: []

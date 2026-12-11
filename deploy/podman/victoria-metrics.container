@@ -1,0 +1,47 @@
+# VictoriaMetrics (single-node) — хранение метрик.
+# Профиль: без capabilities, read-only rootfs, без сети наружу, порт только внутри сети.
+
+[Unit]
+Description=monitoring: VictoriaMetrics
+RequiresMountsFor=%h/containers
+
+[Container]
+Image=docker.io/victoriametrics/victoria-metrics:v1.158.0
+ContainerName=victoria-metrics
+Network=monitoring.network
+AutoUpdate=disabled
+
+# Данные — в named volume, наружу не пишем ничего.
+Volume=vm-data:/storage
+# Конфиг скрейпинга только для чтения. @REPO_DIR@ подставляет scripts/install.sh.
+Volume=@REPO_DIR@/config/vm/scrape.yml:/etc/vm/scrape.yml:ro,z
+
+# VM внутри собственной network namespace: localhost для неё — она сама.
+Exec=\
+  --storageDataPath=/storage \
+  --retentionPeriod=@VM_RETENTION@ \
+  --httpListenAddr=:8428 \
+  --promscrape.config=/etc/vm/scrape.yml \
+  --promscrape.configCheckInterval=60s \
+  --search.maxQueryDuration=30s \
+  --search.maxQueueDuration=10s \
+  --search.maxSeries=100000 \
+  --loggerFormat=json
+
+# --- минимальные права ---
+User=65534:65534
+ReadOnly=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=64m
+CapDrop=ALL
+NoNewPrivileges=true
+PidsLimit=256
+MemoryLimit=@VM_MEMORY_LIMIT@
+MemorySwapLimit=0
+
+[Service]
+Restart=always
+RestartSec=5s
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=default.target

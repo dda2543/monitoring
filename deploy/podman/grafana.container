@@ -1,0 +1,57 @@
+# Grafana — единственный сервис, который слушает на хосте (и то только на 127.0.0.1).
+# Пароль администратора и secret key — только через podman secrets (файл),
+# в переменных окружения их нет.
+
+[Unit]
+Description=monitoring: Grafana
+RequiresMountsFor=%h/containers
+
+[Container]
+Image=docker.io/grafana/grafana:13.4.0
+ContainerName=grafana
+Network=monitoring.network
+AutoUpdate=disabled
+
+# Публикуем только на loopback: снаружи Grafana не видна. Порт из deploy/host.env.
+PublishPort=127.0.0.1:@GRAFANA_HOST_PORT@:3000
+
+Volume=grafana-data:/var/lib/grafana
+Volume=@REPO_DIR@/config/grafana/provisioning:/etc/grafana/provisioning:ro,z
+
+Secret=grafana_admin_password,type=mount,target=/run/secrets/grafana_admin_password
+Secret=grafana_secret_key,type=mount,target=/run/secrets/grafana_secret_key
+
+# --- минимум прав и никаких обращений наружу ---
+# Плагины не ставятся: реестр Grafana недоступен, и нам это выгодно — см. README.
+Environment=GF_SECURITY_ADMIN_PASSWORD__FILE=/run/secrets/grafana_admin_password
+Environment=GF_SECURITY_SECRET_KEY__FILE=/run/secrets/grafana_secret_key
+Environment=GF_USERS_ALLOW_SIGN_UP=false
+Environment=GF_USERS_VIEWERS_CAN_EDIT=false
+Environment=GF_AUTH_ANONYMOUS_ENABLED=false
+Environment=GF_AUTH_DISABLE_LOGIN_FORM=false
+Environment=GF_ANALYTICS_REPORTING_ENABLED=false
+Environment=GF_ANALYTICS_CHECK_FOR_UPDATES=false
+Environment=GF_ANALYTICS_CHECK_FOR_PLUGINS_UPDATES=false
+Environment=GF_PATHS_LOGS=/tmp
+Environment=GF_LOG_MODE=console
+Environment=GF_LOG_FORMAT=json
+
+# --- минимальные права ---
+# 472:472 — uid/gid пользователя grafana в официальном образе.
+User=472:472
+ReadOnly=true
+# /tmp нужен Grafana при read-only rootfs (пути логов указали сюда).
+Tmpfs=/tmp:rw,noexec,nosuid,size=64m
+CapDrop=ALL
+NoNewPrivileges=true
+PidsLimit=512
+MemoryLimit=@GRAFANA_MEMORY_LIMIT@
+MemorySwapLimit=0
+
+[Service]
+Restart=always
+RestartSec=5s
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=default.target

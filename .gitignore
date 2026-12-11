@@ -1,0 +1,13 @@
+# Данные и артефакты, которым не место в истории.
+data/
+images/*.tar
+images/*.tgz
+# *.env — чтобы случайный локальный env с секретами не уехал в историю;
+# шаблон deploy/host.env (плейсхолдеры, секретов нет) отслеживается явно.
+*.env
+!deploy/host.env
+*.env.local
+deploy/host.env.local
+run/
+.run/
+*.log

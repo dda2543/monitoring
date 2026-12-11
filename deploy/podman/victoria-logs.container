@@ -1,0 +1,39 @@
+# VictoriaLogs — хранение логов.
+# Профиль идентичен VM: без capabilities, read-only rootfs, без сети наружу.
+
+[Unit]
+Description=monitoring: VictoriaLogs
+RequiresMountsFor=%h/containers
+
+[Container]
+Image=docker.io/victoriametrics/victoria-logs:v1.56.0
+ContainerName=victorialogs
+Network=monitoring.network
+AutoUpdate=disabled
+
+Volume=vlogs-data:/storage
+
+Exec=\
+  --storageDataPath=/storage \
+  --retentionPeriod=@VLOGS_RETENTION@ \
+  --httpListenAddr=:9428 \
+  --search.maxQueryDuration=30s \
+  --loggerFormat=json
+
+# --- минимальные права ---
+User=65534:65534
+ReadOnly=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=64m
+CapDrop=ALL
+NoNewPrivileges=true
+PidsLimit=256
+MemoryLimit=@VLOGS_MEMORY_LIMIT@
+MemorySwapLimit=0
+
+[Service]
+Restart=always
+RestartSec=5s
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=default.target
