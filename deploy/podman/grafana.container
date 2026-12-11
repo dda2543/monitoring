@@ -42,12 +42,10 @@ User=472:472
 ReadOnly=true
 # /tmp нужен Grafana при read-only rootfs (пути логов указали сюда).
 Tmpfs=/tmp:rw,noexec,nosuid,size=64m
-# CapDrop как ключ quadlet появился позже нашей версии podman (5.4.2 не знает) — только через PodmanArgs.
-PodmanArgs=--cap-drop=ALL
 NoNewPrivileges=true
-PidsLimit=512
-MemoryLimit=@GRAFANA_MEMORY_LIMIT@
-MemorySwapLimit=0
+# CapDrop/MemoryLimit/MemorySwapLimit/PidsLimit — quadlet 5.4.2 этих ключей не знает,
+# а при неизвестном ключе генератор молча пропускает весь файл. Только через PodmanArgs.
+PodmanArgs=--cap-drop=ALL --memory=@GRAFANA_MEMORY_LIMIT@ --memory-swap=0 --pids-limit=512
 
 [Service]
 Restart=always

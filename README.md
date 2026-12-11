@@ -38,15 +38,20 @@ Grafana, и то на loopback.
 |---|---|---|
 | Запуск | rootless podman, systemd `--user` | ни одного root-процесса на хосте |
 | `User=` | `65534` (VM, VL, blackbox), `472` (Grafana) | процесс в контейнере не root |
-| `CapDrop=ALL` | везде, `CapAdd` нет ни у кого | нет ICMP, нет монтирования, нет смены uid |
+| `--cap-drop=ALL` | везде, `CapAdd` нет ни у кого | нет ICMP, нет монтирования, нет смены uid |
 | `NoNewPrivileges=true` | везде | ни setuid, ни execve с правами |
 | `ReadOnly=true` | везде | бинарники и конфиг неизменяемы во время работы |
 | `Tmpfs=/tmp:noexec,nosuid` | везде | единственное место для записи, без исполнения |
-| `MemorySwapLimit=0` + `MemoryLimit` | везде | нет swap-обхода лимита, нет забоя памяти хоста |
-| `PidsLimit` | 128…512 | fork-bomb упрётся в лимит, а не в хост |
+| `--memory-swap=0` + `--memory=` | везде | нет swap-обхода лимита, нет забоя памяти хоста |
+| `--pids-limit=` | 128…512 | fork-bomb упрётся в лимит, а не в хост |
 | `AutoUpdate=disabled` | везде | образ подменяется только руками человека |
 | `Secret=` (файл), не `Environment=` | Grafana | пароль не виден в `podman inspect` и в `/proc/*/environ` |
 | `PublishPort` | только `127.0.0.1:3000` | поверхность атаки — один порт на loopback |
+
+Флаги `--cap-drop`, `--memory`, `--memory-swap`, `--pids-limit` передаются через
+`PodmanArgs`, а не ключами `[Container]`: quadlet podman 5.4.2 этих ключей не знает, а при
+неизвестном ключе генератор молча пропускает манифест — сервис потом «not found». Если
+поменяете podman на версию, где ключи есть, `scripts/check-quadlet-keys.sh` это подтвердит.
 
 Отдельно про blackbox-exporter: это готовый SSRF-усилитель (по своей природе ходит по
 произвольным адресам). Поэтому у него нет опубликованного порта, он сидит в изолированной
@@ -58,8 +63,8 @@ podman ≥ 4.4 (Quadlet), systemd ≥ 248, user namespaces + `newuidmap`/`newgid
 node ≥ 18 (валидация и smoke-тесты). SELinux-хосты поддерживаются: bind-монтирования
 конфигов размечены `:z`.
 
-Отдельно — **контроллер памяти cgroup**. Манифесты задают `MemoryLimit` и
-`MemorySwapLimit=0`, и без контроллера memory их применить нельзя: podman такой контейнер
+Отдельно — **контроллер памяти cgroup**. Манифесты задают `--memory=` и `--memory-swap=0`
+(в `PodmanArgs`), и без контроллера memory их применить нельзя: podman такой контейнер
 не запустит. Проверить одной строкой:
 
 ```bash

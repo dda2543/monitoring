@@ -205,14 +205,23 @@ for (const file of quadletFiles) {
   containers.set(name, { file: short, entries });
   if (!has(entries, 'ReadOnly', 'true')) err(short, 'нет ReadOnly=true');
   if (!has(entries, 'NoNewPrivileges', 'true')) err(short, 'нет NoNewPrivileges=true');
-  // CapDrop=ALL напрямую или через PodmanArgs --cap-drop=ALL: в quadlet podman 5.4.2
-  // ключ CapDrop неизвестен и роняет генератор, поэтому у нас форма PodmanArgs.
-  const capDropOk = has(entries, 'CapDrop', 'ALL') ||
-    allValues(entries, 'PodmanArgs').some((v) => /(^|\s)--cap-drop=ALL(\s|$)/.test(v));
-  if (!capDropOk) err(short, 'нет CapDrop=ALL (ни ключом, ни PodmanArgs --cap-drop=ALL)');
-  if (!allValues(entries, 'MemoryLimit').length) err(short, 'нет MemoryLimit');
-  if (!has(entries, 'MemorySwapLimit', '0')) err(short, 'нет MemorySwapLimit=0 (swap должен быть выключен)');
-  if (!allValues(entries, 'PidsLimit').length) err(short, 'нет PidsLimit');
+  // CapDrop и лимиты ресурсов — ключами quadlet или флагами в PodmanArgs. В quadlet
+  // podman 5.4.2 ключи CapDrop/MemoryLimit/MemorySwapLimit/PidsLimit неизвестны, и при
+  // неизвестном ключе генератор молча пропускает файл (юнит потом «not found»).
+  // Поэтому наша форма — PodmanArgs; ключевая тоже принимается (задел на апгрейд podman).
+  const hasArg = (re) => allValues(entries, 'PodmanArgs').some((v) => re.test(v));
+  if (!has(entries, 'CapDrop', 'ALL') && !hasArg(/(^|\s)--cap-drop=ALL(\s|$)/)) {
+    err(short, 'нет CapDrop=ALL (ни ключом, ни PodmanArgs --cap-drop=ALL)');
+  }
+  if (!allValues(entries, 'MemoryLimit').length && !hasArg(/(^|\s)--memory=/)) {
+    err(short, 'нет лимита памяти (ни MemoryLimit, ни PodmanArgs --memory=)');
+  }
+  if (!has(entries, 'MemorySwapLimit', '0') && !hasArg(/(^|\s)--memory-swap=0(\s|$)/)) {
+    err(short, 'swap не выключен (нужен MemorySwapLimit=0 или PodmanArgs --memory-swap=0)');
+  }
+  if (!allValues(entries, 'PidsLimit').length && !hasArg(/(^|\s)--pids-limit=\d+/)) {
+    err(short, 'нет PidsLimit (ни ключом, ни PodmanArgs --pids-limit=)');
+  }
   const user = allValues(entries, 'User')[0];
   if (!user) err(short, 'нет User= — контейнер запустится от root');
   else if (user.startsWith('0:') || user === 'root') err(short, `User=${user}: root запрещён`);
@@ -329,9 +338,11 @@ console.log('Профиль контейнеров:');
 for (const [name, { file, entries }] of containers) {
   const caps = allValues(entries, 'CapAdd').join(',') || 'нет';
   const pub = allValues(entries, 'PublishPort').join(',') || 'не публикуется';
+  const mem = allValues(entries, 'MemoryLimit')[0] ??
+    (allValues(entries, 'PodmanArgs').join(' ').match(/(?:^|\s)--memory=(\S+)/)?.[1] ?? '?');
   console.log(
     `  ${name.padEnd(18)} user=${(allValues(entries, 'User')[0] ?? '?').padEnd(12)} ` +
-    `caps=${caps.padEnd(8)} mem=${resolve(allValues(entries, 'MemoryLimit')[0] ?? '?').padEnd(6)} ${resolve(pub)}`
+    `caps=${caps.padEnd(8)} mem=${resolve(mem).padEnd(6)} ${resolve(pub)}`
   );
   void file;
 }
