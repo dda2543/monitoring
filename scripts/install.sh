@@ -29,9 +29,9 @@ podman info >/dev/null 2>&1 || die "podman не отвечает (rootless тр�
 
 [ "$(stat -fc %T /sys/fs/cgroup 2>/dev/null)" = "cgroup2fs" ] || die "нужен cgroup v2"
 
-# Без контроллера memory поданы быть не могут: MemoryLimit/MemorySwapLimit из манифестов
-# в этом случае podman не примет. Часто встречается на Raspberry Pi OS, где memory-
-# контроллер выключён параметром ядра по умолчанию.
+# Без контроллера memory поданы быть не могут: лимиты из манифестов
+# (--memory/--memory-swap в PodmanArgs) в этом случае podman не примет. Часто встречается
+# на Raspberry Pi OS, где memory-контроллер выключён параметром ядра по умолчанию.
 if ! grep -qw memory /sys/fs/cgroup/cgroup.controllers 2>/dev/null; then
   warn "в cgroup нет контроллера memory — лимиты памяти применены не будут"
   die "лимиты памяти заданы в deploy/host.env, но контроллер memory отключён ($(tr ' ' '\n' < /proc/cmdline | grep '^cgroup_disable=' || echo 'причина не в cmdline')). Включите его (уберите cgroup_disable=memory из параметров загрузки и перезагрузитесь) — иначе контейнеры останутся без ограничения памяти."
@@ -146,6 +146,24 @@ bash "$REPO_DIR/scripts/render.sh" "$QUADLET_DIR" || die "рендер мани�
 log "манифесты установлены в $QUADLET_DIR (данные: $DATA_MODE)"
 
 systemctl --user daemon-reload
+
+# Сгенерировались ли юниты? Если генератор quadlet отверг манифест (например, ключ,
+# которого не знает версия quadlet на хосте — аудит: scripts/check-quadlet-keys.sh),
+# сервисов просто не существует, и «Failed to start: Unit not found» от start —
+# запутанная формулировка. Проверяем до start и печатаем настоящую причину.
+missing=()
+for u in "${UNITS[@]}"; do
+  systemctl --user show -p LoadState "${u}.service" 2>/dev/null | grep -q '^LoadState=loaded' ||
+    missing+=("${u}.service")
+done
+if [ "${#missing[@]}" -gt 0 ]; then
+  warn "systemd не видит юниты: ${missing[*]} — похоже, генератор quadlet отверг манифесты"
+  warn "истинная причина — в журнале пользовательского systemd (последние строки):"
+  journalctl --user -b --no-pager 2>/dev/null | grep -i quadlet | tail -n 8 >&2 ||
+    warn "в журнале quadlet-строк нет — вручную: journalctl --user -b | grep -i quadlet"
+  die "юниты не сгенерированы; аудит ключей: bash scripts/check-quadlet-keys.sh"
+fi
+
 systemctl --user start "${UNITS[@]}"
 systemctl --user enable "${UNITS[@]}" >/dev/null 2>&1 || true
 
