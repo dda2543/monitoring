@@ -69,6 +69,13 @@ export function formatNamesSection(data) {
   lines.push('', `== ПОДХОДЯЩИЕ (память/диск/процесс) — ${interesting.length} ==`);
   if (!interesting.length) lines.push('  ни одной');
   else for (const n of interesting) lines.push(`  ${n}`);
+  // Имена проб перечисляем явно: их в базе немного, а сверять панели (probe_ip_protocol и
+  // company) по одному лишь счёту префикса «probe — N» невозможно — паттерн ПОДХОДЯЩИЕ их
+  // не ловит, и в выводе не оставалось ни одного списка имён probe_*.
+  const probes = [...new Set(names)].filter((n) => /^(probe|blackbox)_/.test(n)).sort();
+  lines.push('', `== ПРОБЫ (probe_*/blackbox_*) — ${probes.length} ==`);
+  if (!probes.length) lines.push('  ни одной');
+  else for (const n of probes) lines.push(`  ${n}`);
   return lines;
 }
 

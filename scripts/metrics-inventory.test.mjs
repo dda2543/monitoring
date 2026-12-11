@@ -53,6 +53,18 @@ test('formatNamesSection: подходящие по паттерну вынес�
   assert.doesNotMatch(text, /^  up$/m); // «up» не про память и диск
 });
 
+test('formatNamesSection: имена проб перечислены явно, а не только счётом префикса', () => {
+  const text = formatNamesSection([
+    'probe_success', 'probe_duration_seconds', 'probe_ip_protocol',
+    'blackbox_prober_registry', 'up', 'vm_free_disk_space_bytes',
+  ]).join('\n');
+  assert.match(text, /== ПРОБЫ \(probe_\*\/blackbox_\*\) — 4 ==/);
+  for (const n of ['probe_duration_seconds', 'probe_ip_protocol', 'probe_success', 'blackbox_prober_registry']) {
+    assert.match(text, new RegExp(`^  ${n}$`, 'm'));
+  }
+  assert.doesNotMatch(text, /^  up$/m); // «up» — не проба
+});
+
 test('formatVectorSection: метки в алфавитном порядке, значение как строка', () => {
   const data = { result: [{ metric: { instance: 'grafana:3000', job: 'probe_tcp_components' }, value: [1, '1'] }] };
   assert.deepEqual(formatVectorSection('probe_success', data), [
