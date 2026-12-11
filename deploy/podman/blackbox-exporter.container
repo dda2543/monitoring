@@ -19,8 +19,10 @@ AutoUpdate=disabled
 
 Volume=@REPO_DIR@/config/blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro,z
 
-# Флаг listen-addr намеренно не передан: в v0.30.0 нет ни --server.http.listen-addr,
-# ни --check-config (проверено на хосте 2026-12-11); адрес по умолчанию и есть :9115.
+# Флаг listen-addr намеренно не передан: адрес по умолчанию и есть :9115, а явный флаг
+# в v0.30.0 — --web.listen-address (не --server.http.listen-addr, того флага нет).
+# Список флагов снят с образа выводом --help на хосте 2026-12-11; проверка конфига —
+# --config.check (её прогоняет scripts/install.sh).
 Exec=\
   --config.file=/etc/blackbox/blackbox.yml \
   --log.level=info
