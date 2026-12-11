@@ -180,7 +180,8 @@ MUST NOT:
 Состав зафиксирован: **VictoriaMetrics, VictoriaLogs, Grafana, Blackbox Exporter**,
 rootless podman + Quadlet. Манифесты — `deploy/podman/`, конфиги — `config/`,
 настройка хоста — `deploy/host.env`, проверка — `node scripts/validate.mjs`,
-подстановка — `scripts/render.sh`.
+подстановка — `scripts/render.sh`, аудит ключей под версию quadlet (выполняется на хосте) —
+`scripts/check-quadlet-keys.sh`.
 
 Развёртывание физически происходит **не в этом контейнере** (podman здесь нет, §2),
 а на хосте владельца: ARM64-одноплатник с podman 5.4.2, корень на флеш-носителе, внешний
@@ -198,6 +199,7 @@ rootless podman + Quadlet. Манифесты — `deploy/podman/`, конфиг
 | `latest` или образ без тега; `AutoUpdate` не `disabled` | поставка должна быть воспроизводимой |
 | секреты в `Environment=` | только `Secret=` + `…__FILE=` |
 | литерал конкретного хоста (устройство, hostname, IP, `/home/…`) | только `@ПЛЕЙСХОЛДЕР@` + ключ в `deploy/host.env` |
+| `CapDrop`/`MemoryLimit`/`MemorySwapLimit`/`PidsLimit` ключами `[Container]` | quadlet 5.4.2 их не знает и молча пропускает манифест (проверено на хосте); только `PodmanArgs` — `--cap-drop=ALL --memory=… --memory-swap=0 --pids-limit=…` |
 | правка манифеста без `node scripts/validate.mjs` | линт — единственная проверка, доступная здесь |
 
 Ещё два правила:
