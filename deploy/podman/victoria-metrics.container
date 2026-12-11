@@ -17,6 +17,11 @@ Volume=vm-data:/storage
 Volume=@REPO_DIR@/config/vm/scrape.yml:/etc/vm/scrape.yml:ro,z
 
 # VM внутри собственной network namespace: localhost для неё — она сама.
+# small/bigMergeConcurrency=1: фоновые слияния частей читают и пишут на тот же
+# медленный USB-диск, из-за чего запросы в окна слияний встают (наблюдались
+# слияния 39–75 с и таймауты опросов). По одному слиянию за раз — запросам
+# достаётся диск, слияния идут дольше; при нашем объёме это безопасно.
+# Имена флагов сверены с --help контейнера v1.158.0 на хосте (2026-12-12).
 Exec=\
   --storageDataPath=/storage \
   --retentionPeriod=@VM_RETENTION@ \
@@ -26,6 +31,8 @@ Exec=\
   --search.maxQueryDuration=30s \
   --search.maxQueueDuration=10s \
   --search.maxSeries=100000 \
+  --smallMergeConcurrency=1 \
+  --bigMergeConcurrency=1 \
   --loggerFormat=json
 
 # --- минимальные права ---
