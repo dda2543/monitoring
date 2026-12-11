@@ -11,12 +11,22 @@
 //
 // Запуск на хосте со стендом: node scripts/metrics-inventory.mjs
 // Вывод короткий и самодостаточный — его можно целиком переслать тому, кто правит панели.
+// Каждый эндпоинт опрашивается с одним повтором: холодный `podman exec` на хосте порой
+// не успевает в лимит, и без повтора отчёт показывал FAIL там, где стенд здоров.
 
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const VM = 'http://victoria-metrics:8428';
 const WGET_TIMEOUT_S = 8;
+// execFileSync убивает podman через WGET_TIMEOUT_S + EXEC_MARGIN_S: wget сам сдаётся на 8-й
+// секунде, запас — на оверхед самого exec. На хосте наблюдали «порой»: первые эндпоинты
+// падают с ETIMEDOUT, идущие следом проходят — холодный `podman exec` не успевает в узкий
+// лимит, а запросы VM тут ни при чём.
+const EXEC_MARGIN_S = 15;
+// Один повтор с backoff — тот же потолок, что требует CLAUDE.md §5 для проб.
+const RETRIES = 1;
+const RETRY_BACKOFF_MS = 2000;
 
 // Что интересует в первую очередь: память и диск компонентов — под них рисуются панели,
 // которых нет в первом наборе дашбордов.
@@ -30,6 +40,26 @@ const ENDPOINTS = [
 ];
 
 // ---------- чистая часть (покрыта тестом) ----------
+
+// Синхронная пауза: скрипт последовательный, асинхронность ему не нужна.
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+// Один обёрнутый вызов fn с повторами и линейным backoff. sleep инжектируется — тесты
+// не спят. Исключение последней попытки летит наружу как есть.
+export function withRetry(fn, { retries = RETRIES, backoffMs = RETRY_BACKOFF_MS, sleep = sleepSync } = {}) {
+  let lastErr;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (attempt > 0) sleep(backoffMs * attempt);
+    try {
+      return fn();
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr;
+}
 
 // Ответ wget → data из ответа VM. Отдельно проверяем, что это вообще JSON: прокси или
 // заглушка могут вернуть HTML, и «не разобрано» надо отличать от «пустая база».
@@ -141,11 +171,22 @@ function probeInside(url) {
   return execFileSync(
     'podman',
     ['exec', 'grafana', 'wget', '-q', '-O', '-', '--timeout', String(WGET_TIMEOUT_S), url],
-    { encoding: 'utf8', timeout: (WGET_TIMEOUT_S + 10) * 1000, maxBuffer: 8 * 1024 * 1024 },
+    {
+      encoding: 'utf8',
+      timeout: (WGET_TIMEOUT_S + EXEC_MARGIN_S) * 1000,
+      maxBuffer: 8 * 1024 * 1024,
+    },
   );
 }
 
 const firstLine = (e) => String(e?.stderr || e?.message || e || '').trim().split('\n')[0] || 'нет сообщения';
+
+// ETIMEDOUT от spawnSync — это «мы убили podman», а не «VM не ответила»: поясняем,
+// сколько отводили, чтобы вывод не читался как отказ стенда.
+const describeError = (e) =>
+  e?.code === 'ETIMEDOUT'
+    ? `${firstLine(e)} — podman exec не завершился за ${WGET_TIMEOUT_S + EXEC_MARGIN_S} с`
+    : firstLine(e);
 
 function main() {
   try {
@@ -158,14 +199,14 @@ function main() {
   const results = [];
   for (const endpoint of ENDPOINTS) {
     try {
-      const data = parseWgetJson(probeInside(endpoint.url));
+      const data = withRetry(() => parseWgetJson(probeInside(endpoint.url)));
       let lines;
       if (endpoint.key === 'names') lines = formatNamesSection(data);
       else if (endpoint.key === 'targets') lines = formatTargetsSection(data);
       else lines = formatVectorSection(endpoint.title, data);
       results.push({ title: endpoint.title, ok: true, lines });
     } catch (e) {
-      results.push({ title: endpoint.title, ok: false, error: firstLine(e) });
+      results.push({ title: endpoint.title, ok: false, error: `${describeError(e)} (попыток: ${RETRIES + 1})` });
     }
   }
 

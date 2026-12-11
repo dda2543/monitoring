@@ -10,6 +10,7 @@ import {
   formatVectorSection,
   formatTargetsSection,
   buildReport,
+  withRetry,
 } from './metrics-inventory.mjs';
 
 test('parseWgetJson: обычный ответ VM', () => {
@@ -107,4 +108,28 @@ test('buildReport: смешанные результаты и итог', () => {
 test('buildReport: всё получено', () => {
   const report = buildReport([{ title: 'up', ok: true, lines: ['== up (1) =='] }]);
   assert.match(report, /Все эндпоинты отвечают/);
+});
+
+test('withRetry: сбой первой попытки — повтор доходит до результата', () => {
+  let calls = 0;
+  const slept = [];
+  const fn = () => {
+    calls += 1;
+    if (calls < 3) throw Object.assign(new Error('spawnSync podman ETIMEDOUT'), { code: 'ETIMEDOUT' });
+    return 'данные';
+  };
+  assert.equal(withRetry(fn, { retries: 2, backoffMs: 10, sleep: (ms) => slept.push(ms) }), 'данные');
+  assert.equal(calls, 3);
+  assert.deepEqual(slept, [10, 20]); // линейный backoff, без сна перед первой попыткой
+});
+
+test('withRetry: попытки кончились — летит последняя ошибка, спали ровно retries раз', () => {
+  const slept = [];
+  let calls = 0;
+  assert.throws(
+    () => withRetry(() => { calls += 1; throw new Error(`сбой ${calls}`); }, { retries: 1, backoffMs: 10, sleep: (ms) => slept.push(ms) }),
+    /сбой 2/,
+  );
+  assert.equal(calls, 2);
+  assert.deepEqual(slept, [10]);
 });
