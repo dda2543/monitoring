@@ -252,24 +252,7 @@
             ]
           }
         },
-        "overrides": [
-          {
-            "id": "byFrameRefID",
-            "options": {
-              "byFrameRefID": "B"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "s"
-              },
-              {
-                "id": "decimals",
-                "value": 3
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "targets": [
         {
@@ -302,7 +285,14 @@
               "Time": true,
               "job": true,
               "module": true,
-              "stack": true
+              "stack": true,
+              "__name__ 1": true,
+              "__name__ 2": true
+            },
+            "renameByName": {
+              "instance": "Цель",
+              "Value #A": "Проба",
+              "Value #B": "Длительность, с"
             }
           }
         }
