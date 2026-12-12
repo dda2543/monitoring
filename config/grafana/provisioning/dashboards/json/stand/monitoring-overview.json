@@ -32,6 +32,7 @@
       "id": 2,
       "type": "stat",
       "title": "VictoriaMetrics",
+      "description": "instance этой цели — localhost:8428: VM скрейпит сама себя, и в собственном сетевом namespace localhost — это она сама (config/vm/scrape.yml). Не опечатка; цель blackbox «victoria-metrics:8428» — другая проба того же процесса.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
@@ -291,7 +292,8 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "TCP-пробы успешны (из 3)",
+      "title": "TCP-пробы успешны",
+      "description": "sum probe_success по job probe_tcp_components: по единице на цель, которая отвечает. Знаменатель — число целей этого job в config/vm/scrape.yml; в заголовке его нет намеренно: при правке списка целей заголовок разошёлся бы с конфигом.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"

@@ -19,7 +19,7 @@
       "id": 1,
       "type": "row",
       "title": "Сам прощик",
-      "description": "up — скрейп /metrics blackbox; «/probe ответил» — сколько из трёх целей реально дошли до прощика (up job probe_tcp_components, а не результат пробы).",
+      "description": "up — скрейп /metrics blackbox; «/probe ответил» — сколько целей реально дошли до прощика (up job probe_tcp_components, а не результат пробы).",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -96,7 +96,8 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "/probe ответил (из 3)",
+      "title": "/probe ответил",
+      "description": "sum up по job probe_tcp_components — сколько целей дошли до ответа blackbox в /probe; за само TCP-соединение отвечает probe_success (ниже в таблице). Число целей — в config/vm/scrape.yml, в заголовке его нет намеренно.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
