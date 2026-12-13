@@ -23,6 +23,8 @@ set +a
 SUBST=( -e "s|@REPO_DIR@|$REPO_DIR|g"
         -e "s|@GRAFANA_BIND_ADDR@|${GRAFANA_BIND_ADDR:?host.env: нет GRAFANA_BIND_ADDR}|g"
         -e "s|@GRAFANA_HOST_PORT@|${GRAFANA_HOST_PORT:?host.env: нет GRAFANA_HOST_PORT}|g"
+        -e "s|@VM_WRITE_ADDR@|${VM_WRITE_ADDR:-}|g"
+        -e "s|@VM_WRITE_PORT@|${VM_WRITE_PORT:?host.env: нет VM_WRITE_PORT}|g"
         -e "s|@MONITORING_SUBNET@|${MONITORING_SUBNET:?host.env: нет MONITORING_SUBNET}|g"
         -e "s|@MONITORING_GATEWAY@|${MONITORING_GATEWAY:?host.env: нет MONITORING_GATEWAY}|g"
         -e "s|@VM_MEMORY_LIMIT@|${VM_MEMORY_LIMIT:?host.env: нет VM_MEMORY_LIMIT}|g"
@@ -31,6 +33,12 @@ SUBST=( -e "s|@REPO_DIR@|$REPO_DIR|g"
         -e "s|@BLACKBOX_MEMORY_LIMIT@|${BLACKBOX_MEMORY_LIMIT:?host.env: нет BLACKBOX_MEMORY_LIMIT}|g"
         -e "s|@VM_RETENTION@|${VM_RETENTION:?host.env: нет VM_RETENTION}|g"
         -e "s|@VLOGS_RETENTION@|${VLOGS_RETENTION:?host.env: нет VLOGS_RETENTION}|g" )
+
+# Пустой VM_WRITE_ADDR = порт VM не публикуем (запись только изнутри сети). Убираем
+# строку PublishPort целиком, иначе sed оставил бы невалидное «PublishPort=:8428:8428».
+if [ -z "${VM_WRITE_ADDR:-}" ]; then
+  SUBST=( -e "/^PublishPort=@VM_WRITE_ADDR@/d" "${SUBST[@]}" )
+fi
 
 # Каталог данных вместо named volumes — для хостов, где корень на флеш-носителе.
 if [ -n "${MONITORING_DATA_DIR:-}" ]; then

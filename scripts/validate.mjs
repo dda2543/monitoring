@@ -34,10 +34,14 @@ for (const name of ['allowed-targets.txt', 'allowed-targets.local.txt']) {
 // Плейсхолдеры, которые подставляет scripts/install.sh из deploy/host.env.
 // Неизвестный плейсхолдер = опечатка, и в установленный юнит уедет литерал «@FOO@».
 const PLACEHOLDERS = new Set([
-  'REPO_DIR', 'GRAFANA_BIND_ADDR', 'GRAFANA_HOST_PORT', 'MONITORING_SUBNET', 'MONITORING_GATEWAY',
+  'REPO_DIR', 'GRAFANA_BIND_ADDR', 'GRAFANA_HOST_PORT', 'VM_WRITE_ADDR', 'VM_WRITE_PORT',
+  'MONITORING_SUBNET', 'MONITORING_GATEWAY',
   'VM_MEMORY_LIMIT', 'VLOGS_MEMORY_LIMIT', 'GRAFANA_MEMORY_LIMIT', 'BLACKBOX_MEMORY_LIMIT',
   'VM_RETENTION', 'VLOGS_RETENTION',
 ]);
+// Плейсхолдеры, которым разрешено пустое значение в host.env: пустой VM_WRITE_ADDR —
+// штатный способ «не публиковать порт VM» (render.sh убирает строку PublishPort целиком).
+const OPTIONAL_PLACEHOLDERS = new Set(['VM_WRITE_ADDR']);
 // Capabilities, которые вообще допускаются. Пусто = стенд работает без них.
 const ALLOWED_CAPS = new Set(['net_raw']);
 const NAMED_VOLUMES = new Set(['vm-data', 'vlogs-data', 'grafana-data']);
@@ -327,7 +331,7 @@ for (const file of quadletFiles) {
     // Значение из плейсхолдера — решение владельца. 0.0.0.0 допустим по явному решению
     // (сервер в LAN), но помечаем: это доступ со всей локальной сети, а не loopback.
     if (isPlaceholder && resolve(bind) === '0.0.0.0') {
-      warn(short, `PublishPort=${pub}: адрес из host.env = 0.0.0.0 — дашборд доступен со всей LAN (решение владельца 2026-12-13, см. §11)`);
+      warn(short, `PublishPort=${pub}: адрес из host.env = 0.0.0.0 — опубликовано на всю LAN, не только loopback (решение владельца 2026-12-13, см. §11)`);
     }
     const port = pub.split(':')[1];
     if (publishedPorts.has(port)) err(short, `порт ${port} уже опубликован в ${publishedPorts.get(port)}`);
@@ -538,7 +542,7 @@ if (HOST_ENV.size === 0) {
   for (const p of PLACEHOLDERS) {
     if (p === 'REPO_DIR') continue; // его подставляет install.sh из пути репозитория
     if (!HOST_ENV.has(p)) err('deploy/host.env', `нет ключа ${p} — плейсхолдер @${p}@ подставится пустым`);
-    else if (HOST_ENV.get(p) === '') err('deploy/host.env', `${p} пуст — юнит получит пустое значение`);
+    else if (HOST_ENV.get(p) === '' && !OPTIONAL_PLACEHOLDERS.has(p)) err('deploy/host.env', `${p} пуст — юнит получит пустое значение`);
   }
   for (const k of HOST_ENV.keys()) if (!KNOBS.has(k)) warn('deploy/host.env', `ключ ${k} нигде не используется`);
 }

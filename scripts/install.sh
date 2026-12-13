@@ -188,11 +188,17 @@ systemctl --user enable "${UNITS[@]}" >/dev/null 2>&1 || true
 
 log ""
 BIND="${GRAFANA_BIND_ADDR:-127.0.0.1}"
-log "Готово. Наружу слушается только Grafana на $BIND:$GRAFANA_HOST_PORT."
+log "Готово. Наружу опубликованы:"
+log "  Grafana (дашборд): $BIND:$GRAFANA_HOST_PORT"
 if [ "$BIND" = "127.0.0.1" ]; then
-  log "  доступ только туннелем: ssh -L $GRAFANA_HOST_PORT:127.0.0.1:$GRAFANA_HOST_PORT $(id -un)@<хост>"
+  log "    доступ только туннелем: ssh -L $GRAFANA_HOST_PORT:127.0.0.1:$GRAFANA_HOST_PORT $(id -un)@<хост>"
 else
-  log "  из локальной сети: http://<DNS-имя-сервера>:$GRAFANA_HOST_PORT (наружу, за пределы LAN, не публикуется)"
+  log "    из локальной сети: http://<DNS-имя-сервера>:$GRAFANA_HOST_PORT"
+fi
+if [ -n "${VM_WRITE_ADDR:-}" ]; then
+  log "  VictoriaMetrics (приём /api/v1/write): ${VM_WRITE_ADDR}:${VM_WRITE_PORT} — без аутентификации, см. README «Приём метрик»"
+else
+  log "  VictoriaMetrics: порт приёма не опубликован (VM_WRITE_ADDR пуст)"
 fi
 log "  проверка:   bash scripts/status.sh && node scripts/smoke.mjs"
 log "  логи:       journalctl --user -u grafana.service -f"

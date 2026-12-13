@@ -11,7 +11,16 @@ ContainerName=victoria-metrics
 Network=monitoring.network
 AutoUpdate=disabled
 
-# Данные — в named volume, наружу не пишем ничего.
+# Приём метрик извне: публикуем порт VM (remote_write /api/v1/write). Адрес и порт —
+# из deploy/host.env (VM_WRITE_ADDR по умолчанию 0.0.0.0 — решение владельца 2026-12-13,
+# сервер в LAN). ВНИМАНИЕ: VM single-node отдаёт на этом порту весь свой HTTP API, не
+# только запись: запросы (/api/v1/query), админ-API удаления (/api/v1/admin/*) и /flags.
+# В OSS-VM нет аутентификации — кто достал до порта, тот читает, пишет и удаляет метрики.
+# Поднять безопасность: сузить VM_WRITE_ADDR до адреса подсети метрик и закрыть
+# ingress-guard.nft, либо TLS/прокси «только POST /api/v1/write». См. README «Приём метрик».
+PublishPort=@VM_WRITE_ADDR@:@VM_WRITE_PORT@:8428
+
+# Данные — в named volume.
 Volume=vm-data:/storage
 # Конфиг скрейпинга только для чтения. @REPO_DIR@ подставляет scripts/install.sh.
 Volume=@REPO_DIR@/config/vm/scrape.yml:/etc/vm/scrape.yml:ro,z

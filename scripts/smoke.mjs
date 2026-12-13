@@ -4,7 +4,8 @@
 // Сеть monitoring — Internal=true: маршрута с хоста на IP контейнеров нет, так и задумано
 // (изоляция, см. README). Поэтому health VM/VL/blackbox пробуются ИЗНУТРИ сети — через
 // `podman exec grafana wget`: grafana — единственный образ стенда с wget внутри (alpine),
-// остальные — scratch. Сама Grafana доступна напрямую на 127.0.0.1.
+// остальные — scratch. Наружу (на адрес из host.env) опубликованы Grafana (дашборд) и
+// порт приёма метрик VM; их smoke проверяет напрямую по факту публикации из `podman ps`.
 //
 // Запуск на хосте со стендом: node scripts/smoke.mjs
 // Требуется: podman в PATH, node >= 18.
@@ -53,6 +54,33 @@ const probeInside = (url) =>
     { encoding: 'utf8', timeout: (WGET_TIMEOUT_S + 10) * 1000 },
   );
 
+// Публикации на хосте. {{.Ports}} перечисляет и EXPOSE образа («8428/tcp» без стрелки) —
+// это не публикация; фактическая привязка к хосту узнаётся по «->». Карта имя -> публикации.
+function parsePublished() {
+  const lines = sh(['ps', '--filter', 'network=monitoring', '--format', '{{.Names}} {{.Ports}}'])
+    .split('\n').filter((l) => l.trim());
+  const map = {};
+  for (const line of lines) {
+    const sp = line.indexOf(' ');
+    const name = line.slice(0, sp);
+    const pubs = [];
+    for (const tok of line.slice(sp + 1).split(/[\s,]+/).filter(Boolean)) {
+      const m = tok.match(/^(.+?):(\d+)->(\d+)\/(?:tcp|udp)$/);
+      if (m) pubs.push({ bind: m[1], hostPort: +m[2], containerPort: +m[3] });
+    }
+    map[name] = pubs;
+  }
+  return map;
+}
+// Базовый URL до опубликованного сервиса: 0.0.0.0/[::] пробуем через 127.0.0.1 (с хоста
+// доступно в любом случае), конкретный адрес — напрямую.
+function publishedBase(map, name, containerPort) {
+  const p = (map[name] || []).find((x) => x.containerPort === containerPort);
+  if (!p) return null;
+  const host = /^(0\.0\.0\.0|\[?::\]?)$/.test(p.bind) ? '127.0.0.1' : p.bind.replace(/^\[|\]$/g, '');
+  return { url: `http://${host}:${p.hostPort}`, bind: p.bind, hostPort: p.hostPort };
+}
+
 for (const c of CHECKS) {
   try {
     const state = sh(['inspect', '--format', '{{.State.Status}}', c.name]);
@@ -64,17 +92,53 @@ for (const c of CHECKS) {
   }
 }
 
-// Grafana — единственный сервис, опубликованный на хосте.
+// Публикации на хосте (Grafana — дашборд, VM — приём метрик). Собираем один раз.
+let published = {};
 try {
-  const res = await fetch('http://127.0.0.1:3000/api/health', {
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
-  record('grafana', 'http://127.0.0.1:3000/api/health', res.ok, `HTTP ${res.status}`);
+  published = parsePublished();
 } catch (e) {
-  record('grafana', 'http://127.0.0.1:3000/api/health', false, firstLine(e));
+  record('podman ps', '-', false, firstLine(e));
 }
 
-// Сквозная проверка цепочки grafana -> blackbox -> VM.
+// Grafana — дашборд, опубликован на адрес из GRAFANA_BIND_ADDR.
+const g = publishedBase(published, 'grafana', 3000);
+if (!g) {
+  record('grafana', 'grafana:3000', false, 'порт Grafana не опубликован');
+} else {
+  try {
+    const res = await fetch(`${g.url}/api/health`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    record('grafana', `${g.url}/api/health`, res.ok, `HTTP ${res.status} (bind ${g.bind})`);
+  } catch (e) {
+    record('grafana', `${g.url}/api/health`, false, firstLine(e));
+  }
+}
+
+// Приём метрик в VM (порт опубликован на адрес из VM_WRITE_ADDR).
+// 1) /api/v1/write должен обслуживаться: пустое тело даёт 400 = «слушает и разбирает»,
+//    а не connection refused. 2) реальная запись plaintext-протоколом через
+//    /api/v1/import/prometheus (то же слушание) — ожидаем 204. Пишем sentinel-метрику
+//    monitoring_smoke_write_check (одна серия, старуется по ретеншену).
+const vm = publishedBase(published, 'victoria-metrics', 8428);
+if (!vm) {
+  record('vm write', 'victoria-metrics:8428', false, 'порт VM не опубликован (VM_WRITE_ADDR пуст?)');
+} else {
+  try {
+    const r = await fetch(`${vm.url}/api/v1/write`, { method: 'POST', body: '', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const served = r.status === 204 || r.status === 400;
+    record('vm /api/v1/write', `${vm.url}/api/v1/write`, served, `HTTP ${r.status} (bind ${vm.bind})`);
+  } catch (e) {
+    record('vm /api/v1/write', `${vm.url}/api/v1/write`, false, firstLine(e));
+  }
+  try {
+    const line = `monitoring_smoke_write_check{job="smoke"} 1 ${Date.now()}\n`;
+    const r = await fetch(`${vm.url}/api/v1/import/prometheus`, { method: 'POST', body: line, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    record('vm write', `${vm.url}/api/v1/import/prometheus`, r.status === 204, r.status === 204 ? 'HTTP 204 (запись принята)' : `HTTP ${r.status}`);
+  } catch (e) {
+    record('vm write', `${vm.url}/api/v1/import/prometheus`, false, firstLine(e));
+  }
+}
+
+// Сквозная проверка цепочки grafana -> blackbox -> VM (изнутри сети).
 try {
   const body = probeInside(E2E_URL);
   const ok = /probe_success[^}]*?\b1\b/.test(body);
@@ -83,18 +147,12 @@ try {
   record('probe vm', E2E_URL, false, firstLine(e));
 }
 
-// Runtime-проверка того, что декларировано в манифестах: наружу не должно слушать ничего.
-// {{.Ports}} перечисляет и EXPOSE образа («8428/tcp» без стрелки) — это не публикация;
-// фактическая привязка к хосту узнаётся по «->».
-try {
-  const lines = sh(['ps', '--filter', 'network=monitoring', '--format', '{{.Names}} {{.Ports}}'])
-    .split('\n').filter((l) => l.trim());
-  const exposed = lines.filter((l) => l.includes('->') && !/\b127\.0\.0\.1:\d+->/.test(l));
-  record('no public ports', 'podman ps', exposed.length === 0,
-    exposed.length ? `опубликовано не на loopback: ${exposed.join(' | ')}` : 'только loopback');
-} catch (e) {
-  record('no public ports', '-', false, firstLine(e));
-}
+// Декларировано публиковать ровно эти сервисы; любой другой «->» — случайная утечка порта.
+const EXPECTED_PUBLISHED = new Set(['grafana', 'victoria-metrics']);
+const publishers = Object.entries(published).filter(([, ps]) => ps.length > 0).map(([n]) => n);
+const unexpected = publishers.filter((n) => !EXPECTED_PUBLISHED.has(n));
+record('published set', 'podman ps', unexpected.length === 0,
+  unexpected.length ? `неожиданная публикация: ${unexpected.join(', ')}` : `публикуют: ${publishers.join(', ') || 'никто'}`);
 
 const w = Math.max(...rows.map((r) => r[0].length));
 for (const [name, target, status, detail] of rows) {
