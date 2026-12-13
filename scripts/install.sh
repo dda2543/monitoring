@@ -187,8 +187,13 @@ systemctl --user start "${UNITS[@]}"
 systemctl --user enable "${UNITS[@]}" >/dev/null 2>&1 || true
 
 log ""
-log "Готово. Наружу слушается только Grafana на 127.0.0.1:$GRAFANA_HOST_PORT."
-log "  с другой машины: ssh -L $GRAFANA_HOST_PORT:127.0.0.1:$GRAFANA_HOST_PORT $(id -un)@<хост>"
+BIND="${GRAFANA_BIND_ADDR:-127.0.0.1}"
+log "Готово. Наружу слушается только Grafana на $BIND:$GRAFANA_HOST_PORT."
+if [ "$BIND" = "127.0.0.1" ]; then
+  log "  доступ только туннелем: ssh -L $GRAFANA_HOST_PORT:127.0.0.1:$GRAFANA_HOST_PORT $(id -un)@<хост>"
+else
+  log "  из локальной сети: http://<DNS-имя-сервера>:$GRAFANA_HOST_PORT (наружу, за пределы LAN, не публикуется)"
+fi
 log "  проверка:   bash scripts/status.sh && node scripts/smoke.mjs"
 log "  логи:       journalctl --user -u grafana.service -f"
 log "  пережить logout: loginctl enable-linger $(id -un)"

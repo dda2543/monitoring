@@ -14,12 +14,12 @@
 |---|---|---|---|
 | VictoriaMetrics | метрики, хранит и скрейпит | `victoria-metrics:8428` | не публикуется |
 | VictoriaLogs | логи | `victorialogs:9428` | не публикуется |
-| Grafana | интерфейс | `grafana:3000` | `127.0.0.1:3000` |
+| Grafana | интерфейс | `grafana:3000` | `0.0.0.0:3000` (адрес — `GRAFANA_BIND_ADDR`) |
 | Blackbox Exporter | пробы tcp/http | `blackbox:9115` | не публикуется |
 
 ```
-                     только loopback
-   браузер ────────► 127.0.0.1:3000 ──► grafana ──► VictoriaMetrics (datasource)
+        LAN: браузер по DNS-имени сервера
+   браузер ────────► :3000 ──► grafana ──► VictoriaMetrics (datasource)
                                         grafana ──► VictoriaLogs   (нужен плагин)
    ┌────────────────────── сеть monitoring, Internal=true ─────────────────────┐
    │  victoria-metrics ──scrape──► blackbox ──probe──► цели из scrape.yml      │
@@ -28,7 +28,8 @@
 ```
 
 Сеть `Internal=true`: ни один контейнер не имеет маршрута наружу. Наружу смотрит только
-Grafana, и то на loopback.
+Grafana — порт на адресе из `GRAFANA_BIND_ADDR` (по умолчанию `0.0.0.0`, то есть доступна
+из локальной сети по DNS-имени сервера; доступа из интернета нет).
 
 ## Профиль безопасности
 
@@ -46,7 +47,7 @@ Grafana, и то на loopback.
 | `--pids-limit=` | 128…512 | fork-bomb упрётся в лимит, а не в хост |
 | `AutoUpdate=disabled` | везде | образ подменяется только руками человека |
 | `Secret=` (файл), не `Environment=` | Grafana | пароль не виден в `podman inspect` и в `/proc/*/environ` |
-| `PublishPort` | только `127.0.0.1:3000` | поверхность атаки — один порт на loopback |
+| `PublishPort` | адрес из `GRAFANA_BIND_ADDR` (по умолчанию `0.0.0.0`), один порт | наружу смотрит единственный порт; сервер в LAN, доступа из интернета нет (решение владельца 2026-12-13) |
 
 Флаги `--cap-drop`, `--memory`, `--memory-swap`, `--pids-limit` передаются через
 `PodmanArgs`, а не ключами `[Container]`: quadlet podman 5.4.2 этих ключей не знает, а при
@@ -127,7 +128,14 @@ cgroup v2, версию podman (≥ 4.4), наличие systemd-сессии, �
 RAM хоста и архитектуру скачанных образов.
 Пароль Grafana — из `GRAFANA_ADMIN_PASSWORD` или интерактивно; в истории shell не остаётся.
 
-Grafana слушает только `127.0.0.1`, поэтому с другой машины доступ туннелем:
+Grafana публикует порт на адресе из `GRAFANA_BIND_ADDR` (по умолчанию `0.0.0.0`), поэтому
+из локальной сети дашборд открыт по DNS-имени сервера:
+
+```bash
+http://monitoring.<ваша-зона>:3000        # адрес наружу из LAN не публикуется
+```
+
+Если в `host.env` вернуть `GRAFANA_BIND_ADDR=127.0.0.1` (доступ только туннелем):
 
 ```bash
 ssh -L 3000:127.0.0.1:3000 <user>@<хост>   # затем открыть http://localhost:3000

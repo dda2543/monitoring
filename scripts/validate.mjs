@@ -34,7 +34,7 @@ for (const name of ['allowed-targets.txt', 'allowed-targets.local.txt']) {
 // Плейсхолдеры, которые подставляет scripts/install.sh из deploy/host.env.
 // Неизвестный плейсхолдер = опечатка, и в установленный юнит уедет литерал «@FOO@».
 const PLACEHOLDERS = new Set([
-  'REPO_DIR', 'GRAFANA_HOST_PORT', 'MONITORING_SUBNET', 'MONITORING_GATEWAY',
+  'REPO_DIR', 'GRAFANA_BIND_ADDR', 'GRAFANA_HOST_PORT', 'MONITORING_SUBNET', 'MONITORING_GATEWAY',
   'VM_MEMORY_LIMIT', 'VLOGS_MEMORY_LIMIT', 'GRAFANA_MEMORY_LIMIT', 'BLACKBOX_MEMORY_LIMIT',
   'VM_RETENTION', 'VLOGS_RETENTION',
 ]);
@@ -314,9 +314,20 @@ for (const file of quadletFiles) {
     err(short, 'контейнер не подключён к monitoring.network');
   }
   for (const pub of allValues(entries, 'PublishPort')) {
-    if (!pub.startsWith('127.0.0.1:')) {
-      err(short, `PublishPort=${pub}: публиковать можно только на 127.0.0.1`);
+    const bind = pub.split(':')[0];
+    // Адрес привязки — либо loopback, либо плейсхолдер из host.env. Литерал 0.0.0.0 или
+    // адрес хоста в трекаемом манифесте запрещён: решение «где слушать» — это настройка
+    // хоста, оно живёт в host.env (@GRAFANA_BIND_ADDR@), а не вшит в публичный репо.
+    const isLoopback = bind === '127.0.0.1';
+    const isPlaceholder = /^@[A-Z0-9_]+@$/.test(bind);
+    if (!isLoopback && !isPlaceholder) {
+      err(short, `PublishPort=${pub}: адрес привязки должен быть 127.0.0.1 или плейсхолдером из host.env (напр. @GRAFANA_BIND_ADDR@), а не литералом`);
       continue;
+    }
+    // Значение из плейсхолдера — решение владельца. 0.0.0.0 допустим по явному решению
+    // (сервер в LAN), но помечаем: это доступ со всей локальной сети, а не loopback.
+    if (isPlaceholder && resolve(bind) === '0.0.0.0') {
+      warn(short, `PublishPort=${pub}: адрес из host.env = 0.0.0.0 — дашборд доступен со всей LAN (решение владельца 2026-12-13, см. §11)`);
     }
     const port = pub.split(':')[1];
     if (publishedPorts.has(port)) err(short, `порт ${port} уже опубликован в ${publishedPorts.get(port)}`);

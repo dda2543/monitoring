@@ -1,4 +1,4 @@
-# Grafana — единственный сервис, который слушает на хосте (и то только на 127.0.0.1).
+# Grafana — единственный сервис, который публикует порт на хосте.
 # Пароль администратора и secret key — только через podman secrets (файл),
 # в переменных окружения их нет.
 
@@ -12,8 +12,12 @@ ContainerName=grafana
 Network=monitoring.network
 AutoUpdate=disabled
 
-# Публикуем только на loopback: снаружи Grafana не видна. Порт из deploy/host.env.
-PublishPort=127.0.0.1:@GRAFANA_HOST_PORT@:3000
+# Адрес привязки и порт — из deploy/host.env. По умолчанию @GRAFANA_BIND_ADDR@=0.0.0.0:
+# дашборд доступен по DNS-имени сервера из локальной сети (решение владельца 2026-12-13;
+# сервер в LAN, доступа из интернета нет). Поднять безопасность = сузить GRAFANA_BIND_ADDR
+# до адреса LAN-интерфейса или 127.0.0.1, не трогая манифест. Литерал адреса в репо не
+# появляется — только плейсхолдер, чтобы решение было видно в host.env.
+PublishPort=@GRAFANA_BIND_ADDR@:@GRAFANA_HOST_PORT@:3000
 
 Volume=grafana-data:/var/lib/grafana
 Volume=@REPO_DIR@/config/grafana/provisioning:/etc/grafana/provisioning:ro,z

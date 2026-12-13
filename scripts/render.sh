@@ -21,6 +21,7 @@ if [ -f "$HOST_ENV_LOCAL" ]; then . "$HOST_ENV_LOCAL"; fi
 set +a
 
 SUBST=( -e "s|@REPO_DIR@|$REPO_DIR|g"
+        -e "s|@GRAFANA_BIND_ADDR@|${GRAFANA_BIND_ADDR:?host.env: нет GRAFANA_BIND_ADDR}|g"
         -e "s|@GRAFANA_HOST_PORT@|${GRAFANA_HOST_PORT:?host.env: нет GRAFANA_HOST_PORT}|g"
         -e "s|@MONITORING_SUBNET@|${MONITORING_SUBNET:?host.env: нет MONITORING_SUBNET}|g"
         -e "s|@MONITORING_GATEWAY@|${MONITORING_GATEWAY:?host.env: нет MONITORING_GATEWAY}|g"
@@ -49,4 +50,4 @@ if grep -lE '@[A-Z0-9_]+@' "$OUT"/*.network "$OUT"/*.container >/dev/null 2>&1; 
   exit 1
 fi
 
-echo "рендер в $OUT готов; данные: ${MONITORING_DATA_DIR:-named volumes}; Grafana: 127.0.0.1:${GRAFANA_HOST_PORT}"
+echo "рендер в $OUT готов; данные: ${MONITORING_DATA_DIR:-named volumes}; Grafana: ${GRAFANA_BIND_ADDR}:${GRAFANA_HOST_PORT}"
