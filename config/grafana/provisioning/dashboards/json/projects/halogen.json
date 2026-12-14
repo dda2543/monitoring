@@ -2693,7 +2693,7 @@
       "id": 54,
       "type": "timeseries",
       "title": "Сеть: приём и передача",
-      "description": "Легенда — устройства с их хоста (в запросе фильтра по device нет, чтобы панель не врала после переустановки карты).",
+      "description": "Легенда — устройства с их хоста; фильтра по device в запросе нет намеренно, чтобы панель не врала после переустановки карты. ИЗВЕСТНЫЙ ДЕФЕКТ (замер 2026-12-14): от этой джобы в базе только eth0 и lo, а на сервере есть wg0, enp195s0, eno1, wlp194s0 и docker0 — node-exporter сидит в собственном network namespace (node_uname_info отдаёт nodename=id контейнера) и хостовых интерфейсов не видит. Панель под починку не правится: устройства появятся сами, когда экспортёр переведут в host netns.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
@@ -2750,7 +2750,7 @@
       "id": 55,
       "type": "timeseries",
       "title": "Линк: up и carrier",
-      "description": "node_network_up / node_network_carrier — история «сервер стоял на Wi-Fi» читается здесь.",
+      "description": "node_network_up / node_network_carrier — история «сервер стоял на Wi-Fi» читается здесь. Устройства те же, что в панели рядом: wg0 и enp195s0 появятся вместе с починкой network namespace у node-exporter.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
