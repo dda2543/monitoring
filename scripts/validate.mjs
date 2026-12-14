@@ -415,6 +415,55 @@ const CONFIRMED_METRICS = new Set([
   'vm_free_disk_space_bytes', 'vm_free_disk_space_limit_bytes',
   'vl_free_disk_space_bytes', 'vl_total_disk_space_bytes',
 ]);
+
+// Метрики проекта halogen (файл json/projects/halogen.json). Подтверждены не каталогом,
+// а запросом к живой VM 2026-12-14: каждое имя сверено с /api/v1/label/__name__/values,
+// и каждый запрос панели прогнан instant-запросом — 102 запроса, 0 пустых, 0 ошибок.
+// Каталог метрик halogen-стека при этом остаётся источником смысла метрик (его снимок c —
+// 2026-12-13T23:47Z), но право панели даёт именно живая проверка. Имена с двоеточием —
+// часть имени, кавычек не требуют. up, probe_success и probe_duration_seconds уже в
+// множестве выше.
+const HALOGEN_PROJECT_METRICS = [
+  // движок: KV-пул, очереди, производительность (halogen:, llamacpp:)
+  'halogen:busy_for_seconds', 'halogen:cache_bytes', 'halogen:cache_disk_budget_bytes',
+  'halogen:cache_disk_bytes', 'halogen:cache_disk_cut_back_total', 'halogen:cache_disk_enabled',
+  'halogen:cache_disk_hits_total', 'halogen:cache_entries', 'halogen:cache_evicted_total',
+  'halogen:cache_hits_total', 'halogen:cache_last_message_rewrites_total', 'halogen:cache_misses_total',
+  'halogen:cache_prompt_tokens_saved_total', 'halogen:cache_stats_age_seconds',
+  'halogen:draft_tokens_accepted_total', 'halogen:draft_tokens_total', 'halogen:engine_up',
+  'halogen:gpu_queues_evicted_seconds_total', 'halogen:kv_pool_positions',
+  'halogen:kv_pool_reserved_tokens', 'halogen:kv_pool_waiting_for_room',
+  'halogen:prompt_tokens_cached_total', 'halogen:queue_gave_up_total',
+  'halogen:queue_wait_longest_seconds', 'halogen:queue_wait_seconds_total', 'halogen:queue_waited_total',
+  'halogen:requests_total', 'halogen:strict_tools_unenforced_total', 'halogen:structured_requests_total',
+  'llamacpp:kv_cache_tokens', 'llamacpp:kv_cache_usage_ratio', 'llamacpp:predicted_tokens_seconds',
+  'llamacpp:prompt_seconds_total', 'llamacpp:prompt_tokens_seconds', 'llamacpp:prompt_tokens_total',
+  'llamacpp:requests_deferred', 'llamacpp:requests_processing',
+  'llamacpp:tokens_predicted_seconds_total', 'llamacpp:tokens_predicted_total',
+  // хост: node-exporter
+  'node_cpu_seconds_total', 'node_disk_io_time_seconds_total', 'node_disk_read_bytes_total',
+  'node_disk_written_bytes_total', 'node_filesystem_avail_bytes', 'node_filesystem_size_bytes',
+  'node_load1', 'node_load15', 'node_load5', 'node_memory_MemAvailable_bytes', 'node_memory_MemTotal_bytes',
+  'node_network_carrier', 'node_network_receive_bytes_total', 'node_network_transmit_bytes_total',
+  'node_network_up', 'node_pressure_cpu_waiting_seconds_total', 'node_pressure_io_stalled_seconds_total',
+  'node_pressure_memory_waiting_seconds_total', 'node_textfile_scrape_error', 'node_vmstat_oom_kill',
+  'node_vmstat_pswpout',
+  // textfile-кроны и auth-provider (halogen_*)
+  'halogen_authz_keys_active', 'halogen_authz_keys_reloads_total', 'halogen_authz_requests_total',
+  'halogen_authz_uptime_seconds', 'halogen_container_up', 'halogen_gpu_busy_percent',
+  'halogen_gpu_vram_total_bytes', 'halogen_gpu_vram_used_bytes', 'halogen_hwmon_temp_celsius',
+  'halogen_nvme_smart_available_spare_percent', 'halogen_nvme_smart_media_errors_total',
+  'halogen_nvme_smart_percentage_used', 'halogen_wg_oldest_handshake_seconds',
+  'halogen_wg_peers_stale', 'halogen_wg_peers_total',
+  // пробы blackbox и доставка remote_write
+  'probe_dns_lookup_time_seconds', 'probe_http_redirects', 'probe_http_status_code',
+  'probe_ssl_earliest_cert_expiry',
+  'prometheus_config_last_reload_successful', 'prometheus_remote_storage_queue_highest_sent_timestamp_seconds',
+  'prometheus_remote_storage_samples_failed_total', 'prometheus_remote_storage_samples_in_total',
+  'prometheus_remote_storage_samples_pending', 'prometheus_remote_storage_samples_retried_total',
+  'prometheus_remote_storage_samples_total',
+];
+for (const name of HALOGEN_PROJECT_METRICS) CONFIRMED_METRICS.add(name);
 // Полного парсера PromQL здесь нет, поэтому функции вычитаем списком.
 const PROM_FUNCS = new Set([
   'sum', 'avg', 'min', 'max', 'count', 'rate', 'irate', 'increase', 'histogram_quantile',
@@ -475,6 +524,8 @@ function checkDashboards(dashDir, providers) {
   const seen = new Map();
   for (const file of walkJson(dashDir)) {
     const short = rel(file);
+    // Дашборды проектов строятся по метрикам чужих стендов на общей приёмной VM.
+    const isProjectFile = short.includes(path.join('json', 'projects'));
     const raw = readFileSync(file, 'utf8');
     raw.split(/\r?\n/).forEach((line, i) => {
       for (const [re, why] of DASH_FORBIDDEN) {
@@ -520,6 +571,12 @@ function checkDashboards(dashDir, providers) {
       else if (!KNOWN_DS_UIDS.has(uid)) err(short, `${label}: datasource «${uid}» не описан в provisioning/datasources`);
       for (const t of panel.targets) {
         if (!t.expr || !String(t.expr).trim()) { warn(short, `${label}: пустой expr`); continue; }
+        // Приёмник VM общий: в одной базе лежат серии стенда и чужих проектов. Запрос
+        // без фильтра проекта выглядит исправным, но показывает чужие серии — поэтому
+        // это ошибка, а не предупреждение (каталог метрик halogen-стека, §2 и §11 п. 7).
+        if (isProjectFile && !/(cluster|project)\s*=/.test(String(t.expr))) {
+          err(short, `${label}: запрос без cluster="…" или project="…" — приёмник общий, без фильтра проекта в график поедат чужие серии`);
+        }
         for (const name of metricNames(String(t.expr))) {
           if (!CONFIRMED_METRICS.has(name)) {
             warn(short, `${label}: метрика «${name}» не подтверждена инвентаризацией — сверьте через scripts/metrics-inventory.mjs`);
