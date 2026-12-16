@@ -440,7 +440,9 @@ const HALOGEN_PROJECT_METRICS = [
   'llamacpp:prompt_seconds_total', 'llamacpp:prompt_tokens_seconds', 'llamacpp:prompt_tokens_total',
   'llamacpp:requests_deferred', 'llamacpp:requests_processing',
   'llamacpp:tokens_predicted_seconds_total', 'llamacpp:tokens_predicted_total',
-  // хост: node-exporter
+  // хост: node-exporter. node_network_* подтверждены, но это netns контейнера экспортёра
+  // (в базе eth0 и lo при шести устройствах хоста, каталог §10.13) — панели «про хост»
+  // по ним не строятся, хостовая сеть — halogen_net_* ниже.
   'node_cpu_seconds_total', 'node_disk_io_time_seconds_total', 'node_disk_read_bytes_total',
   'node_disk_written_bytes_total', 'node_filesystem_avail_bytes', 'node_filesystem_size_bytes',
   'node_load1', 'node_load15', 'node_load5', 'node_memory_MemAvailable_bytes', 'node_memory_MemTotal_bytes',
@@ -452,6 +454,7 @@ const HALOGEN_PROJECT_METRICS = [
   'halogen_authz_keys_active', 'halogen_authz_keys_reloads_total', 'halogen_authz_requests_total',
   'halogen_authz_uptime_seconds', 'halogen_container_up', 'halogen_gpu_busy_percent',
   'halogen_gpu_vram_total_bytes', 'halogen_gpu_vram_used_bytes', 'halogen_hwmon_temp_celsius',
+  'halogen_net_carrier', 'halogen_net_receive_bytes_total', 'halogen_net_transmit_bytes_total',
   'halogen_nvme_smart_available_spare_percent', 'halogen_nvme_smart_media_errors_total',
   'halogen_nvme_smart_percentage_used', 'halogen_wg_oldest_handshake_seconds',
   'halogen_wg_peers_stale', 'halogen_wg_peers_total',

@@ -20,7 +20,7 @@
       "id": 1,
       "type": "row",
       "title": "Как читать этот дашборд",
-      "description": "Метрики чужого стенда (halogen-стек) приезжают в нашу VM через remote_write их коллектора, приёмник общий. Каждый запрос панели обязан носить cluster=\"halogen\" — без фильтра в график поедат серии стенда, и выглядит это как «данные есть, но странные». Порогов здесь сознательно нет: канон порогов — alerts.yml владельца стека (каталог метрик, §11 п. 6), панель показывает значения. Имена метрик подтверждены снимком живой VM 2026-12-13T23:47Z (каталог метрик halogen-стека, снимок c); живую сверку scripts/metrics-inventory.mjs на хосте делает человек.",
+      "description": "Метрики чужого стенда (halogen-стек) приезжают в нашу VM через remote_write их коллектора, приёмник общий. Каждый запрос панели обязан носить cluster=\"halogen\" — без фильтра в график поедат серии стенда, и выглядит это как «данные есть, но странные». Порогов здесь сознательно нет: канон порогов — alerts.yml владельца стека (каталог метрик, §11 п. 6), панель показывает значения. Имена метрик подтверждены снимком живой VM 2026-12-13T23:47Z (каталог метрик halogen-стека, снимок c) и перепроверены запросами к живой базе 2026-12-16; живую инвентаризацию scripts/metrics-inventory.mjs на хосте делает человек.",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -2024,7 +2024,7 @@
       "id": 41,
       "type": "row",
       "title": "Хост (node-exporter)",
-      "description": "job=\"node\". node_filesystem_* читается только с фильтром по mountpoint — в rootless-контейнере хостовые /run и /tmp сливаются с tmpfs самого контейнера (каталог §10.10). Значения mountpoint — разметка дисков их сервера: / и /srv/halogen-cache (каталог §5.1).",
+      "description": "job=\"node\". node_filesystem_* читается только с фильтром по mountpoint — в rootless-контейнере хостовые /run и /tmp сливаются с tmpfs самого контейнера (каталог §10.10). Значения mountpoint — разметка дисков их сервера: / и /srv/halogen-cache (каталог §5.1). Сетевых семейств этой джобы для выводов о хосте брать нельзя: node_network_*, node_netstat_*, node_sockstat_*, node_nf_conntrack_* и node_softnet_* читаются по сетевому пространству имён контейнера экспортёра — в базе ровно eth0 и lo при шести устройствах хоста (замер 2026-12-16, каталог §10.13–10.14). Хостовые трафик и линк — панели ниже, из halogen_net_*.",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -2692,8 +2692,8 @@
     {
       "id": 54,
       "type": "timeseries",
-      "title": "Сеть: приём и передача",
-      "description": "Легенда — устройства с их хоста; фильтра по device в запросе нет намеренно, чтобы панель не врала после переустановки карты. ИЗВЕСТНЫЙ ДЕФЕКТ (замер 2026-12-14): от этой джобы в базе только eth0 и lo, а на сервере есть wg0, enp195s0, eno1, wlp194s0 и docker0 — node-exporter сидит в собственном network namespace (node_uname_info отдаёт nodename=id контейнера) и хостовых интерфейсов не видит. Панель под починку не правится: устройства появятся сами, когда экспортёр переведут в host netns.",
+      "title": "Сеть хоста: приём и передача",
+      "description": "halogen_net_* — их четвёртый textfile-крон, который читает счётчики прямо из sysfs хоста, поэтому устройства настоящие: uplink и wg0 (замер 2026-12-16: по серии на каждый счётчик, rate ненулевой). node_network_* для хоста непригодны — у них netns контейнера экспортёра, в базе eth0 и lo при шести устройствах хоста (каталог §10.13). Литералов device в запросе нет намеренно: устройства читает легенда, и туннель wg0 встаёт рядом с uplink сам — по замеру хоста на него приходится почти половина входящего.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
@@ -2736,12 +2736,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(node_network_receive_bytes_total{cluster=\"halogen\"}[5m])",
+          "expr": "rate(halogen_net_receive_bytes_total{cluster=\"halogen\"}[5m])",
           "legendFormat": "{{device}} приём"
         },
         {
           "refId": "B",
-          "expr": "rate(node_network_transmit_bytes_total{cluster=\"halogen\"}[5m])",
+          "expr": "rate(halogen_net_transmit_bytes_total{cluster=\"halogen\"}[5m])",
           "legendFormat": "{{device}} передача"
         }
       ]
@@ -2749,8 +2749,8 @@
     {
       "id": 55,
       "type": "timeseries",
-      "title": "Линк: up и carrier",
-      "description": "node_network_up / node_network_carrier — история «сервер стоял на Wi-Fi» читается здесь. Устройства те же, что в панели рядом: wg0 и enp195s0 появятся вместе с починкой network namespace у node-exporter.",
+      "title": "Линк хоста: carrier",
+      "description": "halogen_net_carrier — 0/1 из sysfs хоста; у интерфейсов, где в sysfs нет файла carrier, метрики нет вовсе (у их enp195s0 и wg0 carrier читается, замер 2026-12-16 — оба = 1). node_network_up и node_network_carrier здесь сознательно не показаны: это netns контейнера экспортёра, wlp194s0 в базе нет, и историю «сервер стоял на Wi-Fi» по ним прочитать нельзя (каталог §10.13).",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
@@ -2793,13 +2793,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "node_network_up{cluster=\"halogen\"}",
-          "legendFormat": "{{device}} up"
-        },
-        {
-          "refId": "B",
-          "expr": "node_network_carrier{cluster=\"halogen\"}",
-          "legendFormat": "{{device}} carrier"
+          "expr": "halogen_net_carrier{cluster=\"halogen\"}",
+          "legendFormat": "{{device}}"
         }
       ]
     },
