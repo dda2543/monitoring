@@ -1464,7 +1464,107 @@
       ]
     },
     {
-      "id": 30,
+      "type": "timeseries",
+      "title": "Коэффициент принятых черновиков, доля",
+      "description": "rate(halogen:draft_tokens_accepted_total) / rate(halogen:draft_tokens_total) за 15 мин — какая доля предложений draft-головы и prompt-lookup-цепочек проходит проверку. Счётчики — панель «Черновики draft» слева выше: разрыв между ними и есть непрошедшие черновики. При простое черновиков нет, и отношение пусто: это отсутствие данных, а не ноль (замер 2026-12-16 — 0,849 при живом ходе).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 16,
+        "x": 0,
+        "y": 46
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(halogen:draft_tokens_accepted_total{cluster=\"halogen\"}[15m]) / rate(halogen:draft_tokens_total{cluster=\"halogen\"}[15m])",
+          "legendFormat": "принято / предложено"
+        }
+      ],
+      "id": 30
+    },
+    {
+      "type": "stat",
+      "title": "Принято черновиков, доля",
+      "description": "То же отношение последним значением: сколько из предложенных черновиков движок принял. Порогов нет — канон живёт в alerts.yml владельца метрик. При простое значение пустое: черновиков не было, относить не к чему.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 46
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(halogen:draft_tokens_accepted_total{cluster=\"halogen\"}[15m]) / rate(halogen:draft_tokens_total{cluster=\"halogen\"}[15m])",
+          "instant": true,
+          "legendFormat": ""
+        }
+      ],
+      "id": 31
+    },
+    {
+      "id": 32,
       "type": "row",
       "title": "Prompt-кэш",
       "description": "Дисковый слой включён намеренно (HALOGEN_CACHE_DISK_GIB=640). Числа кэша обновляются в фоне и могут отставать при длинном prefill — возраст показывает cache_stats_age_seconds (каталог §10.11).",
@@ -1473,11 +1573,11 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 46
+        "y": 53
       }
     },
     {
-      "id": 31,
+      "id": 33,
       "type": "stat",
       "title": "Дисковый слой включён",
       "description": "halogen:cache_disk_enabled — единственное надёжное доказательство, что диск принят движком: ФС без direct I/O отвергается молча, и кэш остаётся в RAM.",
@@ -1489,7 +1589,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 47
+        "y": 54
       },
       "fieldConfig": {
         "defaults": {
@@ -1543,7 +1643,7 @@
       ]
     },
     {
-      "id": 32,
+      "id": 34,
       "type": "stat",
       "title": "Возраст чисел кэша",
       "description": "halogen:cache_stats_age_seconds — насколько свежи цифры кэша; скрейк не вешает занятый движок.",
@@ -1555,7 +1655,7 @@
         "h": 4,
         "w": 4,
         "x": 4,
-        "y": 47
+        "y": 54
       },
       "fieldConfig": {
         "defaults": {
@@ -1591,7 +1691,7 @@
       ]
     },
     {
-      "id": 33,
+      "id": 35,
       "type": "stat",
       "title": "Доля попаданий кэша",
       "description": "rate(hits) / (rate(hits) + rate(misses)) за 15 мин.",
@@ -1603,7 +1703,7 @@
         "h": 4,
         "w": 4,
         "x": 8,
-        "y": 47
+        "y": 54
       },
       "fieldConfig": {
         "defaults": {
@@ -1639,7 +1739,7 @@
       ]
     },
     {
-      "id": 34,
+      "id": 36,
       "type": "stat",
       "title": "Записей в кэше",
       "description": "halogen:cache_entries; cap выводится из ветвлений: слоты x (3 + 2 x ветвления) = 36 при HALOGEN_CACHE_BRANCHES=3.",
@@ -1651,7 +1751,7 @@
         "h": 4,
         "w": 4,
         "x": 12,
-        "y": 47
+        "y": 54
       },
       "fieldConfig": {
         "defaults": {
@@ -1687,7 +1787,7 @@
       ]
     },
     {
-      "id": 35,
+      "id": 37,
       "type": "stat",
       "title": "RAM-слой",
       "description": "halogen:cache_bytes.",
@@ -1699,7 +1799,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 47
+        "y": 54
       },
       "fieldConfig": {
         "defaults": {
@@ -1735,7 +1835,7 @@
       ]
     },
     {
-      "id": 36,
+      "id": 38,
       "type": "stat",
       "title": "Дисковый слой",
       "description": "halogen:cache_disk_bytes — поддерево текущей конфигурации; бюджет — панель ниже.",
@@ -1747,7 +1847,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 47
+        "y": 54
       },
       "fieldConfig": {
         "defaults": {
@@ -1783,7 +1883,7 @@
       ]
     },
     {
-      "id": 37,
+      "id": 39,
       "type": "timeseries",
       "title": "Дисковый слой: занято и бюджет",
       "description": "cache_disk_bytes против cache_disk_budget_bytes (HALOGEN_CACHE_DISK_GIB=640).",
@@ -1795,7 +1895,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 51
+        "y": 58
       },
       "fieldConfig": {
         "defaults": {
@@ -1840,7 +1940,7 @@
       ]
     },
     {
-      "id": 38,
+      "id": 40,
       "type": "timeseries",
       "title": "Попадания и промахи за 15 мин",
       "description": "RAM-слой и отдельно возобновления с диска (cache_disk_hits_total).",
@@ -1852,7 +1952,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 51
+        "y": 58
       },
       "fieldConfig": {
         "defaults": {
@@ -1902,7 +2002,7 @@
       ]
     },
     {
-      "id": 39,
+      "id": 41,
       "type": "timeseries",
       "title": "Экономия prefill-токенов, tok/s",
       "description": "cache_prompt_tokens_saved_total — токены, которых не было благодаря кэшу; prompt_tokens_cached_total — закэшированная доля промптов.",
@@ -1914,7 +2014,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 58
+        "y": 65
       },
       "fieldConfig": {
         "defaults": {
@@ -1959,7 +2059,7 @@
       ]
     },
     {
-      "id": 40,
+      "id": 42,
       "type": "timeseries",
       "title": "Вытеснения и подрезки",
       "description": "cache_evicted_total — при дисковом слое это в первую очередь cap записей; cache_disk_cut_back_total — диск подрезал файлы разговора; cache_last_message_rewrites_total — клиент переписывает хвост прошлого сообщения («каждый ход холодный хвост»).",
@@ -1971,7 +2071,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 58
+        "y": 65
       },
       "fieldConfig": {
         "defaults": {
@@ -2021,7 +2121,7 @@
       ]
     },
     {
-      "id": 41,
+      "id": 43,
       "type": "row",
       "title": "Хост (node-exporter)",
       "description": "job=\"node\". node_filesystem_* читается только с фильтром по mountpoint — в rootless-контейнере хостовые /run и /tmp сливаются с tmpfs самого контейнера (каталог §10.10). Значения mountpoint — разметка дисков их сервера: / и /srv/halogen-cache (каталог §5.1). Сетевых семейств этой джобы для выводов о хосте брать нельзя: node_network_*, node_netstat_*, node_sockstat_*, node_nf_conntrack_* и node_softnet_* читаются по сетевому пространству имён контейнера экспортёра — в базе ровно eth0 и lo при шести устройствах хоста (замер 2026-12-16, каталог §10.13–10.14). Хостовые трафик и линк — панели ниже, из halogen_net_*.",
@@ -2030,11 +2130,11 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 65
+        "y": 72
       }
     },
     {
-      "id": 42,
+      "id": 44,
       "type": "stat",
       "title": "Память: доступно",
       "description": "node_memory_MemAvailable_bytes / MemTotal — запас под рост KV-пула считается отсюда.",
@@ -2046,7 +2146,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 66
+        "y": 73
       },
       "fieldConfig": {
         "defaults": {
@@ -2082,7 +2182,7 @@
       ]
     },
     {
-      "id": 43,
+      "id": 45,
       "type": "stat",
       "title": "Диск /: свободно",
       "description": "Доля свободного места на корневом разделе.",
@@ -2094,7 +2194,7 @@
         "h": 4,
         "w": 4,
         "x": 4,
-        "y": 66
+        "y": 73
       },
       "fieldConfig": {
         "defaults": {
@@ -2130,7 +2230,7 @@
       ]
     },
     {
-      "id": 44,
+      "id": 46,
       "type": "stat",
       "title": "Диск кэша: свободно",
       "description": "Раздел prompt-кэша /srv/halogen-cache.",
@@ -2142,7 +2242,7 @@
         "h": 4,
         "w": 4,
         "x": 8,
-        "y": 66
+        "y": 73
       },
       "fieldConfig": {
         "defaults": {
@@ -2178,7 +2278,7 @@
       ]
     },
     {
-      "id": 45,
+      "id": 47,
       "type": "stat",
       "title": "Своп, стр/с",
       "description": "rate(node_vmstat_pswpout[5m]) — при бюджете движка свопa быть не должно.",
@@ -2190,7 +2290,7 @@
         "h": 4,
         "w": 4,
         "x": 12,
-        "y": 66
+        "y": 73
       },
       "fieldConfig": {
         "defaults": {
@@ -2230,7 +2330,7 @@
       ]
     },
     {
-      "id": 46,
+      "id": 48,
       "type": "stat",
       "title": "OOM-убийства за час",
       "description": "halogen ставит oom_score_adj 500 и уходит первым — ненулевой счётчик значит, что движка выкосило.",
@@ -2242,7 +2342,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 66
+        "y": 73
       },
       "fieldConfig": {
         "defaults": {
@@ -2282,7 +2382,7 @@
       ]
     },
     {
-      "id": 47,
+      "id": 49,
       "type": "stat",
       "title": "textfile разобран",
       "description": "node_textfile_scrape_error=1 — файл не разобран. Свежесть он не проверяет: застывшее значение после смерти крона выглядит живым (каталог §10.9).",
@@ -2294,7 +2394,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 66
+        "y": 73
       },
       "fieldConfig": {
         "defaults": {
@@ -2348,7 +2448,7 @@
       ]
     },
     {
-      "id": 48,
+      "id": 50,
       "type": "timeseries",
       "title": "Память: доступно и всего",
       "description": "Давление памяти на Strix Halo читается здесь: GPU-счётчик VRAM видит только carve-out, а не GTT (каталог §5.4).",
@@ -2360,7 +2460,7 @@
         "h": 7,
         "w": 8,
         "x": 0,
-        "y": 70
+        "y": 77
       },
       "fieldConfig": {
         "defaults": {
@@ -2405,7 +2505,7 @@
       ]
     },
     {
-      "id": 49,
+      "id": 51,
       "type": "timeseries",
       "title": "Загрузка (load avg)",
       "description": "node_load1 / load5 / load15.",
@@ -2417,7 +2517,7 @@
         "h": 7,
         "w": 8,
         "x": 8,
-        "y": 70
+        "y": 77
       },
       "fieldConfig": {
         "defaults": {
@@ -2467,7 +2567,7 @@
       ]
     },
     {
-      "id": 50,
+      "id": 52,
       "type": "timeseries",
       "title": "CPU занят, доля",
       "description": "1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m])).",
@@ -2479,7 +2579,7 @@
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 70
+        "y": 77
       },
       "fieldConfig": {
         "defaults": {
@@ -2519,7 +2619,7 @@
       ]
     },
     {
-      "id": 51,
+      "id": 53,
       "type": "timeseries",
       "title": "PSI: ожидание, доля времени",
       "description": "Pressure Stall Information: доля времени в ожидании CPU, памяти и I/O.",
@@ -2531,7 +2631,7 @@
         "h": 7,
         "w": 8,
         "x": 0,
-        "y": 77
+        "y": 84
       },
       "fieldConfig": {
         "defaults": {
@@ -2581,7 +2681,7 @@
       ]
     },
     {
-      "id": 52,
+      "id": 54,
       "type": "timeseries",
       "title": "Диск: чтение и запись",
       "description": "Активность диска prompt-кэша; легенда — имена устройств с их хоста, литералов в запросе нет.",
@@ -2593,7 +2693,7 @@
         "h": 7,
         "w": 8,
         "x": 8,
-        "y": 77
+        "y": 84
       },
       "fieldConfig": {
         "defaults": {
@@ -2638,7 +2738,7 @@
       ]
     },
     {
-      "id": 53,
+      "id": 55,
       "type": "timeseries",
       "title": "Диск: занятость",
       "description": "rate(node_disk_io_time_seconds_total[5m]) — доля времени, когда диск был занят.",
@@ -2650,7 +2750,7 @@
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 77
+        "y": 84
       },
       "fieldConfig": {
         "defaults": {
@@ -2690,7 +2790,7 @@
       ]
     },
     {
-      "id": 54,
+      "id": 56,
       "type": "timeseries",
       "title": "Сеть хоста: приём и передача",
       "description": "halogen_net_* — их четвёртый textfile-крон, который читает счётчики прямо из sysfs хоста, поэтому устройства настоящие: uplink и wg0 (замер 2026-12-16: по серии на каждый счётчик, rate ненулевой). node_network_* для хоста непригодны — у них netns контейнера экспортёра, в базе eth0 и lo при шести устройствах хоста (каталог §10.13). Литералов device в запросе нет намеренно: устройства читает легенда, и туннель wg0 встаёт рядом с uplink сам — по замеру хоста на него приходится почти половина входящего.",
@@ -2702,7 +2802,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 84
+        "y": 91
       },
       "fieldConfig": {
         "defaults": {
@@ -2747,7 +2847,7 @@
       ]
     },
     {
-      "id": 55,
+      "id": 57,
       "type": "timeseries",
       "title": "Линк хоста: carrier",
       "description": "halogen_net_carrier — 0/1 из sysfs хоста; у интерфейсов, где в sysfs нет файла carrier, метрики нет вовсе (у их enp195s0 и wg0 carrier читается, замер 2026-12-16 — оба = 1). node_network_up и node_network_carrier здесь сознательно не показаны: это netns контейнера экспортёра, wlp194s0 в базе нет, и историю «сервер стоял на Wi-Fi» по ним прочитать нельзя (каталог §10.13).",
@@ -2759,7 +2859,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 84
+        "y": 91
       },
       "fieldConfig": {
         "defaults": {
@@ -2799,7 +2899,7 @@
       ]
     },
     {
-      "id": 56,
+      "id": 58,
       "type": "row",
       "title": "Датчики и GPU (textfile-кроны)",
       "description": "Публикуются кронами в textfile-каталог node-exporter. Свежесть этих рядов node_textfile_scrape_error НЕ подтверждает (каталог §10.9): застывшее число после смерти крона выглядит живым.",
@@ -2808,11 +2908,11 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 91
+        "y": 98
       }
     },
     {
-      "id": 57,
+      "id": 59,
       "type": "timeseries",
       "title": "Температуры, °C",
       "description": "halogen_hwmon_temp_celsius{chip,sensor}: k10temp/Tctl — процессор, amdgpu/edge — GPU, nvme — контроллер SSD, дальше — PHY/MAC и Wi-Fi. chip=\"acpitz\" исключён: датчик-заглушка, константные 20 °C при занятом GPU. Состав chip зависит от железа и ядра — панель переживает исчезновение датчика, потому что не перечисляет их явно.",
@@ -2824,7 +2924,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 92
+        "y": 99
       },
       "fieldConfig": {
         "defaults": {
@@ -2864,7 +2964,7 @@
       ]
     },
     {
-      "id": 58,
+      "id": 60,
       "type": "timeseries",
       "title": "GPU занят, %",
       "description": "halogen_gpu_busy_percent из sysfs amdgpu.",
@@ -2876,7 +2976,7 @@
         "h": 7,
         "w": 6,
         "x": 12,
-        "y": 92
+        "y": 99
       },
       "fieldConfig": {
         "defaults": {
@@ -2916,7 +3016,7 @@
       ]
     },
     {
-      "id": 59,
+      "id": 61,
       "type": "timeseries",
       "title": "VRAM занята, доля",
       "description": "halogen_gpu_vram_used_bytes / vram_total (фильтр > 0 — на Strix Halo total бывает нулевым). Это carve-out, а не то, что берёт движок: свои десятки GiB он берёт из GTT, давление памяти — по MemAvailable (каталог §5.4).",
@@ -2928,7 +3028,7 @@
         "h": 7,
         "w": 6,
         "x": 18,
-        "y": 92
+        "y": 99
       },
       "fieldConfig": {
         "defaults": {
@@ -2968,7 +3068,7 @@
       ]
     },
     {
-      "id": 60,
+      "id": 62,
       "type": "timeseries",
       "title": "SMART SSD: выработка, %",
       "description": "halogen_nvme_smart_percentage_used — ресурс носителя, может превысить 100. Значение disk — имя контроллера с их хоста.",
@@ -2980,7 +3080,7 @@
         "h": 7,
         "w": 8,
         "x": 0,
-        "y": 99
+        "y": 106
       },
       "fieldConfig": {
         "defaults": {
@@ -3020,7 +3120,7 @@
       ]
     },
     {
-      "id": 61,
+      "id": 63,
       "type": "timeseries",
       "title": "SMART SSD: запас spare, %",
       "description": "halogen_nvme_smart_available_spare_percent — запас over-provisioning.",
@@ -3032,7 +3132,7 @@
         "h": 7,
         "w": 8,
         "x": 8,
-        "y": 99
+        "y": 106
       },
       "fieldConfig": {
         "defaults": {
@@ -3072,7 +3172,7 @@
       ]
     },
     {
-      "id": 62,
+      "id": 64,
       "type": "timeseries",
       "title": "SMART SSD: ошибки носителя, прирост/час",
       "description": "increase(halogen_nvme_smart_media_errors_total[1h]) — ненулевой прирост уже повод. Если smartctl на хосте не установлен, SMART-блок не публикуется вовсе (ряды исчезнут).",
@@ -3084,7 +3184,7 @@
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 99
+        "y": 106
       },
       "fieldConfig": {
         "defaults": {
@@ -3124,7 +3224,7 @@
       ]
     },
     {
-      "id": 63,
+      "id": 65,
       "type": "timeseries",
       "title": "WireGuard: пиры",
       "description": "halogen_wg_peers_total и peers_stale (пир без хендшейка дольше STALE_AFTER=180 с). Алерта по устареванию нет по решению человека 2026-12-13: «спит один» — норма, «спят все» — тоже.",
@@ -3136,7 +3236,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 106
+        "y": 113
       },
       "fieldConfig": {
         "defaults": {
@@ -3181,7 +3281,7 @@
       ]
     },
     {
-      "id": 64,
+      "id": 66,
       "type": "timeseries",
       "title": "WireGuard: самый старый хендшейк, с",
       "description": "halogen_wg_oldest_handshake_seconds — насколько давно пир выходил на связь; 0 = ни разу не здоровался.",
@@ -3193,7 +3293,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 106
+        "y": 113
       },
       "fieldConfig": {
         "defaults": {
@@ -3233,7 +3333,7 @@
       ]
     },
     {
-      "id": 65,
+      "id": 67,
       "type": "row",
       "title": "Пробы blackbox",
       "description": "Две наши пробы живут в джобах blackbox-lan и blackbox-public; собственный blackbox стенда (66 серий без cluster=\"halogen\") — не наши пробы (каталог §2). probe_success уже означает «код из valid_status_codes».",
@@ -3242,11 +3342,11 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 113
+        "y": 120
       }
     },
     {
-      "id": 66,
+      "id": 68,
       "type": "timeseries",
       "title": "probe_success",
       "description": "Живость цели — только здесь: up у этих джобов означает доступность экспортёра (каталог §10.3).",
@@ -3258,7 +3358,7 @@
         "h": 7,
         "w": 8,
         "x": 0,
-        "y": 114
+        "y": 121
       },
       "fieldConfig": {
         "defaults": {
@@ -3298,7 +3398,7 @@
       ]
     },
     {
-      "id": 67,
+      "id": 69,
       "type": "timeseries",
       "title": "probe_http_status_code",
       "description": "Код ответа пробы. Имя именно probe_http_status_code — probe_status_code не бывает (каталог §6.1).",
@@ -3310,7 +3410,7 @@
         "h": 7,
         "w": 8,
         "x": 8,
-        "y": 114
+        "y": 121
       },
       "fieldConfig": {
         "defaults": {
@@ -3350,7 +3450,7 @@
       ]
     },
     {
-      "id": 68,
+      "id": 70,
       "type": "timeseries",
       "title": "probe_duration_seconds",
       "description": "Длительность пробы целиком (таймаут модуля — 15 с).",
@@ -3362,7 +3462,7 @@
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 114
+        "y": 121
       },
       "fieldConfig": {
         "defaults": {
@@ -3402,7 +3502,7 @@
       ]
     },
     {
-      "id": 69,
+      "id": 71,
       "type": "stat",
       "title": "До истечения сертификата",
       "description": "probe_ssl_earliest_cert_expiry - time() для публичной пробы: отрицательное значение = срок прошёл. При insecure_skip_verify проба на истёкшем сертификате НЕ падает, это единственный сигнал о сроке (каталог §10.2). Канон алерта (7 суток) — в их alerts.yml, порог здесь не дублируется. probe_ssl_last_chain_expiry_timestamp_seconds намеренно не показан: при пустой верифицированной цепи он отдаёт -62135596800.",
@@ -3414,7 +3514,7 @@
         "h": 4,
         "w": 8,
         "x": 0,
-        "y": 121
+        "y": 128
       },
       "fieldConfig": {
         "defaults": {
@@ -3454,7 +3554,7 @@
       ]
     },
     {
-      "id": 70,
+      "id": 72,
       "type": "timeseries",
       "title": "probe_http_redirects",
       "description": "follow_redirects: false, поэтому редирект на вход WebUI виден как значение.",
@@ -3466,7 +3566,7 @@
         "h": 4,
         "w": 8,
         "x": 8,
-        "y": 121
+        "y": 128
       },
       "fieldConfig": {
         "defaults": {
@@ -3506,7 +3606,7 @@
       ]
     },
     {
-      "id": 71,
+      "id": 73,
       "type": "timeseries",
       "title": "DNS-резолв пробы, с",
       "description": "probe_dns_lookup_time_seconds.",
@@ -3518,7 +3618,7 @@
         "h": 4,
         "w": 8,
         "x": 16,
-        "y": 121
+        "y": 128
       },
       "fieldConfig": {
         "defaults": {
@@ -3558,7 +3658,7 @@
       ]
     },
     {
-      "id": 72,
+      "id": 74,
       "type": "row",
       "title": "Доставка remote_write",
       "description": "Смысл ряда один: «monitoring.dda-приёмник лёг или принимает медленно, и метрики начинают теряться». Ретенция их коллектора — 2 суток, дольше потеря. Авария = растущий pending ПЛЮС ненулевой retried_total; failed_total = 0 не означает «всё доставляется» (каталог §10.5). Доставленное лежит в prometheus_remote_storage_samples_total — метрики …_sent_total в Prometheus 3.17.0 нет (§10.6).",
@@ -3567,11 +3667,11 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 125
+        "y": 132
       }
     },
     {
-      "id": 73,
+      "id": 75,
       "type": "stat",
       "title": "Очередь отправки",
       "description": "prometheus_remote_storage_samples_pending — в одиночку не читается, см. панель ниже.",
@@ -3583,7 +3683,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 126
+        "y": 133
       },
       "fieldConfig": {
         "defaults": {
@@ -3619,7 +3719,7 @@
       ]
     },
     {
-      "id": 74,
+      "id": 76,
       "type": "stat",
       "title": "Отставание доставки",
       "description": "time() - queue_highest_sent_timestamp_seconds — насколько доставка отстаёт от текущего времени.",
@@ -3631,7 +3731,7 @@
         "h": 4,
         "w": 4,
         "x": 4,
-        "y": 126
+        "y": 133
       },
       "fieldConfig": {
         "defaults": {
@@ -3667,7 +3767,7 @@
       ]
     },
     {
-      "id": 75,
+      "id": 77,
       "type": "stat",
       "title": "Повторы за 15 мин",
       "description": "increase(samples_retried_total[15m]) — вместе с растущим pending это и есть авария.",
@@ -3679,7 +3779,7 @@
         "h": 4,
         "w": 4,
         "x": 8,
-        "y": 126
+        "y": 133
       },
       "fieldConfig": {
         "defaults": {
@@ -3719,7 +3819,7 @@
       ]
     },
     {
-      "id": 76,
+      "id": 78,
       "type": "stat",
       "title": "Отказы за 15 мин",
       "description": "increase(samples_failed_total[15m]); при недоступном приёмнике сэмпл может висеть в pending с нулевым failed.",
@@ -3731,7 +3831,7 @@
         "h": 4,
         "w": 4,
         "x": 12,
-        "y": 126
+        "y": 133
       },
       "fieldConfig": {
         "defaults": {
@@ -3771,7 +3871,7 @@
       ]
     },
     {
-      "id": 77,
+      "id": 79,
       "type": "stat",
       "title": "Конфиг коллектора перечитан",
       "description": "prometheus_config_last_reload_successful — make mon-render меняет конфиг, reload виден только здесь.",
@@ -3783,7 +3883,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 126
+        "y": 133
       },
       "fieldConfig": {
         "defaults": {
@@ -3837,7 +3937,7 @@
       ]
     },
     {
-      "id": 78,
+      "id": 80,
       "type": "stat",
       "title": "up: коллектор",
       "description": "up{job=\"collector\"} — их Prometheus (localhost:9090), источник remote_write.",
@@ -3849,7 +3949,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 126
+        "y": 133
       },
       "fieldConfig": {
         "defaults": {
@@ -3903,7 +4003,7 @@
       ]
     },
     {
-      "id": 79,
+      "id": 81,
       "type": "timeseries",
       "title": "Вошло в очередь и отправлено, сэмплов/с",
       "description": "Toждество: in_total - samples_total = pending. Отправленное — samples_total (§10.6).",
@@ -3915,7 +4015,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 130
+        "y": 137
       },
       "fieldConfig": {
         "defaults": {
@@ -3960,7 +4060,7 @@
       ]
     },
     {
-      "id": 80,
+      "id": 82,
       "type": "timeseries",
       "title": "Очередь: pending и повторы",
       "description": "Растущий pending при ненулевом retried — приёмник недоступен или не успевает; при нулевом retried это обычный штатный запас.",
@@ -3972,7 +4072,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 130
+        "y": 137
       },
       "fieldConfig": {
         "defaults": {
@@ -4017,7 +4117,7 @@
       ]
     },
     {
-      "id": 81,
+      "id": 83,
       "type": "row",
       "title": "auth-provider",
       "description": "forward_auth перед LLM API. keys_active=0 при нечитаемом keys.acl — fail-closed, то есть закрыт весь API (каталог §8.1).",
@@ -4026,11 +4126,11 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 137
+        "y": 144
       }
     },
     {
-      "id": 82,
+      "id": 84,
       "type": "stat",
       "title": "Активных ключей",
       "description": "halogen_authz_keys_active — 0 = ключей нет или файл нечитаем (fail-closed).",
@@ -4042,7 +4142,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 138
+        "y": 145
       },
       "fieldConfig": {
         "defaults": {
@@ -4082,7 +4182,7 @@
       ]
     },
     {
-      "id": 83,
+      "id": 85,
       "type": "stat",
       "title": "Аптайм auth-процесса",
       "description": "halogen_authz_uptime_seconds — рестарт-циклы видны как сброс в 0.",
@@ -4094,7 +4194,7 @@
         "h": 4,
         "w": 6,
         "x": 6,
-        "y": 138
+        "y": 145
       },
       "fieldConfig": {
         "defaults": {
@@ -4130,7 +4230,7 @@
       ]
     },
     {
-      "id": 84,
+      "id": 86,
       "type": "timeseries",
       "title": "Решений в секунду: allow и deny",
       "description": "halogen_authz_requests_total{decision}. «Агент получает 401» становится различимым: растёт deny (ключ не найден) или keys_active=0.",
@@ -4142,7 +4242,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 138
+        "y": 145
       },
       "fieldConfig": {
         "defaults": {
@@ -4187,7 +4287,7 @@
       ]
     },
     {
-      "id": 85,
+      "id": 87,
       "type": "timeseries",
       "title": "Перечитания keys.acl за час",
       "description": "increase(halogen_authz_keys_reloads_total[1h]) — перечитывания по mtime файла.",
@@ -4199,7 +4299,7 @@
         "h": 6,
         "w": 24,
         "x": 0,
-        "y": 145
+        "y": 152
       },
       "fieldConfig": {
         "defaults": {
