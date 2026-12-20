@@ -199,6 +199,7 @@ rootless podman + Quadlet. Манифесты — `deploy/podman/`, конфиг
 | `Internal=false` в `monitoring.network` | изоляция сети — главная мера; снимается только решением человека |
 | `User=` отсутствует или root | процессы в контейнере всегда непривилегированные |
 | `latest` или образ без тега; `AutoUpdate` не `disabled` | поставка должна быть воспроизводимой |
+| digest **образа конкретной архитектуры** в `Image=` | пин обязан быть по манифесту-индексу (multiarch index): `tag@digest` разрешается в образ той архитектуры, где запускают, а digest arm64-образа на x86_64 даёт `Exec format error` (проверено 2026-12-20 при переезде). `podman inspect --format '{{.Digest}}'` даёт digest образа, для пина не годится — индексный берётся из заголовка `Docker-Content-Digest`, см. шапку `deploy/podman/images.txt` |
 | секреты в `Environment=` | только `Secret=` + `…__FILE=` |
 | литерал конкретного хоста (устройство, hostname, IP, `/home/…`) | только `@ПЛЕЙСХОЛДЕР@` + ключ в `deploy/host.env` |
 | `CapDrop`/`MemoryLimit`/`MemorySwapLimit`/`PidsLimit` ключами `[Container]` | quadlet 5.4.2 их не знает и молча пропускает манифест (проверено на хосте); только `PodmanArgs` — `--cap-drop=ALL --memory=… --memory-swap=0 --pids-limit=…` |

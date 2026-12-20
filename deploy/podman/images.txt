@@ -4,18 +4,27 @@
 # pull выбирает нужное сам. scripts/install.sh всё равно сверяет архитектуру скачанного
 # образа с архитектурой хоста и предупреждает при несовпадении.
 #
-# Теги подтверждены против реестра 2026-12-11 с хоста (podman search --list-tags),
-# digest'ы сняты тем же хостом (podman inspect через pull-images.sh) 2026-12-11.
+# Теги подтверждены против реестра 2026-12-11 с хоста (podman search --list-tags).
 # Первичный набор был заявлен вслепую (реестры из контейнера агента закрыты) и
 # содержал несуществующий victoria-logs:v1.3.2 — так и надо относиться к любым
 # «версиям из головы».
-# Digest'ы сняты на arm64; при переносе на другую архитектуру сверить заново.
+#
+# Digest'ы — манифестов-ИНДЕКСОВ (multiarch index), сняты 2026-12-20 через API реестра:
+# заголовок Docker-Content-Digest на запрос с Accept только по индексным media type.
+# Пинить надо индекс, а не образ: digest конкретного образа архитектурно-специфичен, и
+# `podman run repo:tag@<digest-arm64>` на x86_64 честно тянет arm64 и падает с
+# «Exec format error» (проверено 2026-12-20 при переезде стенда на другую архитектуру;
+# до этого здесь лежали arm64-digest'ы, снятые `podman inspect --format '{{.Digest}}'`
+# на ARM-хосте — этот способ даёт digest образа, а не индекса, и для пина не годится).
+# Индексный digest разрешается в образ той архитектуры, где запускают, поэтому один
+# референс годится и для arm64, и для amd64 — переезд между архитектурами не требует
+# правки этого файла.
 # .container-манифесты ссылаются на образы как tag@digest: digest решает, тег — для людей.
 
-docker.io/victoriametrics/victoria-metrics:v1.158.0  sha256:7fa2cb7f90142f07695849f9ee06e66f2cfd62c514baa0dc639cab8f3f1d6b5e
-docker.io/victoriametrics/victoria-logs:v1.56.0  sha256:f23fd3752b3c1e6ddac916ded98c9e5b08ad41808345c95e41283b36b846030e
-docker.io/grafana/grafana:13.4.0  sha256:29478ca8425f05ea44b0ddb1499d8fa856dcdbe272bf0ca2a225645d9436b1f9
-docker.io/prom/blackbox-exporter:v0.30.0  sha256:11815421f9441dc610e64df062cef02a2ffdd2c5c5b6c26cd8ddbdf4cb35db57
+docker.io/victoriametrics/victoria-metrics:v1.158.0  sha256:ba4d76cc1259e3cd11333778b303a9ba3e0929c7d6331888596abb056b31e4af
+docker.io/victoriametrics/victoria-logs:v1.56.0  sha256:66f069eca6c23ac2480e4344df62e70875834d90659d54897ab8ab46380ab673
+docker.io/grafana/grafana:13.4.0  sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+docker.io/prom/blackbox-exporter:v0.30.0  sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
 
 # Плагин Grafana для VictoriaLogs (ставится офлайн, см. README):
 #   victorialogs-datasource — https://github.com/VictoriaMetrics/victorialogs-datasource

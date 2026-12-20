@@ -6,7 +6,7 @@ Description=monitoring: VictoriaLogs
 RequiresMountsFor=%h/containers
 
 [Container]
-Image=docker.io/victoriametrics/victoria-logs:v1.56.0@sha256:f23fd3752b3c1e6ddac916ded98c9e5b08ad41808345c95e41283b36b846030e
+Image=docker.io/victoriametrics/victoria-logs:v1.56.0@sha256:66f069eca6c23ac2480e4344df62e70875834d90659d54897ab8ab46380ab673
 ContainerName=victorialogs
 Network=monitoring.network
 AutoUpdate=disabled
