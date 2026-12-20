@@ -310,7 +310,7 @@
       "id": 7,
       "type": "stat",
       "title": "Проба публичная",
-      "description": "probe_success job=blackbox-public (https, модуль https_2xx_public).",
+      "description": "probe_success job=blackbox-public (https, модуль https_2xx_public). Цель в 2026-12 переехала из тестового контура в закрытый; конкретный адрес видно по метке instance — в запросе литералов адреса нет, панель переживает переезд цели сама. 0 означает «цель не прошла проверку модуля»: причину отказа blackbox пишет в свой лог, в метрику она не попадает.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
@@ -3336,7 +3336,7 @@
       "id": 67,
       "type": "row",
       "title": "Пробы blackbox",
-      "description": "Две наши пробы живут в джобах blackbox-lan и blackbox-public; собственный blackbox стенда (66 серий без cluster=\"halogen\") — не наши пробы (каталог §2). probe_success уже означает «код из valid_status_codes».",
+      "description": "Две наши пробы живут в джобах blackbox-lan и blackbox-public; собственный blackbox стенда (66 серий без cluster=\"halogen\") — не наши пробы (каталог §2). probe_success уже означает «код из valid_status_codes». Пустая панель здесь — не обязательно поломка дашборда: probe_ssl_* существуют только при завершённом TLS handshake, probe_http_* — только при полученном HTTP-ответе, так что «No data» означает отсутствие этапа, а не исправность.",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -3505,7 +3505,7 @@
       "id": 71,
       "type": "stat",
       "title": "До истечения сертификата",
-      "description": "probe_ssl_earliest_cert_expiry - time() для публичной пробы: отрицательное значение = срок прошёл. При insecure_skip_verify проба на истёкшем сертификате НЕ падает, это единственный сигнал о сроке (каталог §10.2). Канон алерта (7 суток) — в их alerts.yml, порог здесь не дублируется. probe_ssl_last_chain_expiry_timestamp_seconds намеренно не показан: при пустой верифицированной цепи он отдаёт -62135596800.",
+      "description": "probe_ssl_earliest_cert_expiry - time() для публичной пробы: отрицательное значение = срок прошёл. При insecure_skip_verify проба на истёкшем сертификате НЕ падает, это единственный сигнал о сроке (каталог §10.2). Канон алерта (7 суток) — в их alerts.yml, порог здесь не дублируется. probe_ssl_last_chain_expiry_timestamp_seconds намеренно не показан: при пустой верифицированной цепи он отдаёт -62135596800. Любые probe_ssl_* существуют только когда TLS handshake завершён, поэтому плашка «нет TLS» означает, что проба до TLS не доходит, а не то, что с сертификатом порядок: причину отказа пишет blackbox наблюдаемой стороны в свой лог, в метрику она не попадает.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
@@ -3519,6 +3519,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s",
+          "noValue": "нет TLS",
           "thresholds": {
             "mode": "absolute",
             "steps": [
