@@ -144,6 +144,47 @@ ssh -L 3000:127.0.0.1:3000 <user>@<хост>   # затем открыть http:
 Исполняемые биты на скрипты не выставлены (сборка ведётся из окружения без права на
 `chmod`), поэтому запуск через `bash …` / `node …`.
 
+## Обновление после `git pull`
+
+Юниты в `~/.config/containers/systemd` — это **рендер** из `deploy/podman`: `render.sh`
+подставляет путь репозитория и значения `deploy/host.env`. Это не симлинк на репозиторий,
+поэтому один только `git pull` не меняет ни сети, ни лимиты, ни ретеншен — `daemon-reload`
+перечитает старые файлы, а рестарт перезапустит контейнер с прежними аргументами. Признак
+рассинхрона: манифест в репозитории новый, а `podman inspect` показывает старое (например,
+у blackbox одна сеть вместо двух).
+
+После любого pull, где тронуты `deploy/podman/*` или `deploy/host.env*`:
+
+```bash
+bash scripts/render.sh ~/.config/containers/systemd        # то же, что делает install.sh
+systemctl --user daemon-reload
+systemctl --user restart <юниты изменённых манифестов>     # имена по файлам: blackbox-exporter, не blackbox
+```
+
+`install.sh` тоже перерендеривает и идемпотентен, но он выполняет `start`, а не `restart`, —
+уже запущенный контейнер он не обновит.
+
+`config/**` правится **без** рендера и рестарта: `scrape.yml` VM перечитывает сама
+(`configCheckInterval=60s`), blackbox — свой `blackbox.yml`, Grafana — провижининг дашбордов
+раз в 60 с. Файлы `config` примонтированы из репозитория, `deploy` — нет.
+
+Проверить, что на хосте лежит тот же рендер, что в репозитории:
+
+```bash
+bash scripts/render.sh /tmp/render >/dev/null && diff -r /tmp/render ~/.config/containers/systemd
+```
+
+`bash scripts/status.sh` печатает то же сравнение плюс сети контейнеров и ретеншен **так,
+как их реально запустили**, а не как задумано в репозитории:
+
+```bash
+podman inspect victoria-metrics --format '{{join .Args " "}}' | tr ' ' '\n' | grep -i retention
+```
+
+Отдельная мелочь: `systemctl --user` под `su` или в неинтерактивной сессии отвечает
+«`$DBUS_SESSION_BUS_ADDRESS` and `$XDG_RUNTIME_DIR` not defined». Это не поломка стенда,
+а отсутствие пользовательской dbus-сессии: `export XDG_RUNTIME_DIR=/run/user/$(id -u)`.
+
 ## Дашборды
 
 Дашборды — часть репозитория, а не результат кликов в UI: `allowUiUpdates=false` не даст
