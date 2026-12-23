@@ -23,6 +23,8 @@ ContainerName=blackbox
 # по соединённой подсети monitoring, для этого маршрут по умолчанию не нужен.
 # Проверка на хосте: journalctl --user -u blackbox-exporter | grep -i 'probing .*failed'.
 # «network is unreachable» = маршрут ушёл не в probe-egress → поменять строки местами.
+# Проверено на хосте 2026-12-23 23:07 UTC: обе сети подключены (`podman inspect blackbox`),
+# внешняя проба проходит (probe_success=1, HTTP 200), «network is unreachable» в журнале нет.
 Network=probe-egress.network
 Network=monitoring.network
 AutoUpdate=disabled
