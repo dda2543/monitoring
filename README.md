@@ -282,7 +282,7 @@ HTTP API: запросы (`/api/v1/query`, `/api/v1/select`), **админ-API �
 
 | Что | Ретеншен | Лимит памяти |
 |---|---|---|
-| метрики (VM) | `VM_RETENTION` = 90 суток | `VM_MEMORY_LIMIT` = 1g |
+| метрики (VM) | `VM_RETENTION` = 180 суток | `VM_MEMORY_LIMIT` = 1g |
 | логи (VL) | `VLOGS_RETENTION` = 14 суток | `VLOGS_MEMORY_LIMIT` = 1g |
 | Grafana | — | `GRAFANA_MEMORY_LIMIT` = 512m |
 | blackbox | — | `BLACKBOX_MEMORY_LIMIT` = 128m |
