@@ -490,7 +490,13 @@ for (const name of HALOGEN_PROJECT_METRICS) CONFIRMED_METRICS.add(name);
 const PROM_FUNCS = new Set([
   'sum', 'avg', 'min', 'max', 'count', 'rate', 'irate', 'increase', 'histogram_quantile',
   'label_replace', 'label_join', 'vector', 'time', 'by', 'without', 'offset', 'abs', 'absent',
+  'avg_over_time', 'min_over_time', 'max_over_time', 'sum_over_time', 'count_over_time',
+  'quantile_over_time', 'last_over_time', 'present_over_time', 'delta', 'idelta', 'deriv',
+  'ceil', 'floor', 'round', 'clamp_min', 'clamp_max', 'sort', 'sort_desc',
 ]);
+// Слова PromQL, которые эвристика metricNames принимает за метрику: set-операторы и
+// модификаторы matching. «A or B» без этого списка ругался бы метрикой «or».
+const PROM_KEYWORDS = new Set(['or', 'and', 'unless', 'on', 'ignoring', 'group_left', 'group_right', 'bool']);
 const DASH_UID_RE = /^[a-z0-9][a-z0-9-]*$/;
 const PROV_FILE = 'config/grafana/provisioning/dashboards/dashboards.yml';
 const PROV_CONTAINER_PREFIX = '/etc/grafana/provisioning';
@@ -512,7 +518,7 @@ function metricNames(expr) {
   const names = new Set();
   for (const m of expr.matchAll(/([a-zA-Z_:][a-zA-Z0-9_:]*)\s*\{/g)) names.add(m[1]);
   for (const m of expr.matchAll(/(?:^|[(,\s])([a-zA-Z_:][a-zA-Z0-9_:]*)(?=[)\s,]|$)/g)) {
-    if (!PROM_FUNCS.has(m[1])) names.add(m[1]);
+    if (!PROM_FUNCS.has(m[1]) && !PROM_KEYWORDS.has(m[1])) names.add(m[1]);
   }
   return [...names];
 }
