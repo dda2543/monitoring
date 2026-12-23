@@ -17,10 +17,14 @@ RequiresMountsFor=%h/containers
 [Container]
 Image=docker.io/prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
 ContainerName=blackbox
-Network=monitoring.network
-# Вторая сеть — единственный маршрут blackbox наружу (только для целей из scrape.yml).
-# VM достает до blackbox по monitoring.network, ей выход не нужен.
+# Порядок Network= не косметический: маршрут по умолчанию в контейнере получает одна сеть,
+# и какая именно — зависит от podman/netavark на хосте (в песочнице проверить нельзя).
+# probe-egress поставлена первой: наружный маршрут нужен blackbox, а VM достает до него
+# по соединённой подсети monitoring, для этого маршрут по умолчанию не нужен.
+# Проверка на хосте: journalctl --user -u blackbox-exporter | grep -i 'probing .*failed'.
+# «network is unreachable» = маршрут ушёл не в probe-egress → поменять строки местами.
 Network=probe-egress.network
+Network=monitoring.network
 AutoUpdate=disabled
 
 Volume=@REPO_DIR@/config/blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro,z
