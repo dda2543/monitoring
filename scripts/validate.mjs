@@ -170,13 +170,15 @@ function scrapeTargets(file) {
   const lines = stripComments(readFileSync(file, 'utf8'));
   const targets = [];
   const modules = [];
+  // Хост из цели: «host:port» и «scheme://host/path» (blackbox-цели пишутся URL).
+  const hostOf = (v) => v.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, '').split(/[/:]/)[0];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const inline = line.match(/targets:\s*\[(.*)\]/);
     if (inline) {
       for (const t of inline[1].split(',')) {
         const v = t.trim().replace(/^["']|["']$/g, '');
-        if (v) targets.push({ host: v.split(':')[0], raw: v, line: i + 1 });
+        if (v) targets.push({ host: hostOf(v), raw: v, line: i + 1 });
       }
       continue;
     }
@@ -187,7 +189,7 @@ function scrapeTargets(file) {
         const nextIndent = next.match(/^\s*/)[0].length;
         if (!next.trim() || nextIndent <= indent) break;
         const item = next.match(/^\s*-\s*["']?([^"'\s]+)["']?\s*$/);
-        if (item) targets.push({ host: item[1].split(':')[0], raw: item[1], line: j + 1 });
+        if (item) targets.push({ host: hostOf(item[1]), raw: item[1], line: j + 1 });
       }
     }
     const mod = line.match(/module:\s*\[(.*)\]/);

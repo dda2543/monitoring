@@ -1,7 +1,8 @@
 # Конфиг скрейпинга VictoriaMetrics (-promscrape.config).
 #
 # Это единственный файл, который определяет, ЧТО именно мониторится. blackbox-exporter
-# сам ничего не выбирает — он пробит ровно то, что сюда вписано, и только из сети monitoring.
+# сам ничего не выбирает — он пробивает ровно то, что сюда вписано. Сети blackbox:
+# monitoring (стенд) и probe-egress (внешние цели, решение владельца 2026-12-23).
 
 global:
   scrape_interval: 30s
@@ -46,12 +47,39 @@ scrape_configs:
       - target_label: __address__
         replacement: "blackbox:9115"
 
-  # --- внешние пробы и проекты: выключены, ждут решения владельца ---
-  # Сейчас стенд пробирует только сам себя: сеть monitoring — Internal=true, наружу выхода
-  # нет. Включить что-то из этого можно после двух вещей:
-  #   1. контейнер получил маршрут к цели (см. README, «Внешние пробы»);
-  #   2. цель вписана сюда, а её хост — в deploy/allowed-targets.local.txt. Прочие адреса
-  #      blackbox не трогает; сами адреса в репозитории не появляются.
+  # --- внешняя проба: публичный вход halogen (решение владельца 2026-12-23) ---
+  # Путь пробы — клиентский: WAN → dst-nat роутера → VLAN 20 → waf. Цель обязана быть
+  # FQDN: за входом Caddy (сертификат по SNI — на IP-литерале рукопожатие рвётся) и
+  # Coraza (нестандартный query уходит в детект — гет остаётся голым GET без query).
+  # Маршрут наружу — сеть probe-egress, только у blackbox. Резолвер хоста обязан отдавать
+  # публичный адрес цели: сплит-запись на внутренний адрес превращает пробу обратно
+  # в LAN-путь (проверка на хосте: getent hosts ai.dda2543.ru).
+  - job_name: halogen-public
+    metrics_path: /probe
+    params:
+      module: ["https_2xx_halogen_public"]
+    # Таймаут модуля 15s: глобальные 10s оборвали бы медленную пробу раньше, чем blackbox
+    # записал бы результат.
+    scrape_timeout: 20s
+    static_configs:
+      - targets:
+          - "https://ai.dda2543.ru/"
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: "blackbox:9115"
+      # Серии относятся к проекту halogen: project — селектор дашбордов json/projects/.
+      # cluster="halogen" здесь НЕ ставим: этот лейбл означает «серию выдал их коллектор»,
+      # а проба наша — панели различают источники по job.
+      - target_label: project
+        replacement: "halogen"
+
+  # --- шаблон следующего проекта (выключен) ---
+  # Правила включения: цель вписана сюда, её хост — в deploy/allowed-targets.local.txt,
+  # маршрут к цели получен (для blackbox — probe-egress; прочие адреса он не трогает).
   #
   # Проект — сервис вне стенда. Для него заводят два job'а: доступность через blackbox и
   # собственные метрики. Метка project связывает их в один дашборд (json/projects/).
