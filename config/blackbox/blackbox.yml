@@ -35,3 +35,27 @@ modules:
       fail_if_body_not_matches_regexp:
         - "\"status\"\\s*:\\s*\"(ok|success)\""
       valid_status_codes: []
+
+  # Публичный вход halogen (решение владельца 2026-12-23, цель — в config/vm/scrape.yml).
+  #
+  # Гет обязан оставаться голым GET без query и тела: перед входом стоит Coraza
+  # (SecRuleEngine On), нестандартный запрос может уйти в детект — это ложная авария.
+  #
+  # 302/307 здесь штатные коды: '/' отвечает то 200, то редиректом на вход.
+  #
+  # tls_config.insecure_skip_verify намеренно НЕТ (в прежней пробе наблюдаемой стороны
+  # он был как наследие предполёта с self-signed). С этим флагом Go не проверяет ни цепь,
+  # ни срок: просроченный сертификат оставляет probe_success=1, а
+  # probe_ssl_last_chain_expiry_timestamp_seconds при пустой верифицированной цепи равен
+  # -62135596800 (нулевое время Go). Без флага метрики срока честные, а проверка цепи —
+  # часть пробы.
+  #
+  # timeout 15s: у job'а в scrape.yml scrape_timeout обязан быть больше этого значения,
+  # иначе VM оборвёт /probe раньше, чем blackbox запишет результат.
+  https_2xx_halogen_public:
+    prober: http
+    timeout: 15s
+    http:
+      preferred_ip_protocol: ip4
+      follow_redirects: false
+      valid_status_codes: [200, 302, 307]
