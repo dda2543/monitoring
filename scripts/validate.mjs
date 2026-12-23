@@ -473,6 +473,9 @@ const HALOGEN_PROJECT_METRICS = [
   'halogen_authz_keys_active', 'halogen_authz_keys_reloads_total', 'halogen_authz_requests_total',
   'halogen_authz_uptime_seconds', 'halogen_container_up', 'halogen_gpu_busy_percent',
   'halogen_gpu_vram_total_bytes', 'halogen_gpu_vram_used_bytes', 'halogen_hwmon_temp_celsius',
+  // Охлаждение: мощность пакета APU и тахометр it8622. Подтверждены живым запросом
+  // 2026-12-23 (серии приехали тем же днём, лейблы chip/sensor на месте).
+  'halogen_hwmon_power_watts', 'halogen_hwmon_fan_rpm',
   'halogen_net_carrier', 'halogen_net_receive_bytes_total', 'halogen_net_transmit_bytes_total',
   'halogen_nvme_smart_available_spare_percent', 'halogen_nvme_smart_media_errors_total',
   'halogen_nvme_smart_percentage_used', 'halogen_wg_oldest_handshake_seconds',
@@ -514,10 +517,13 @@ const DASH_FORBIDDEN = [
 
 // Имена метрик из выражения: идентификатор перед «{» и одиночный идентификатор вне
 // селектора. Эвристика, достаточная для выражений, которые пишутся руками в панелях.
+// Группы matching (ignoring(...)/on(...)) вырезаются: их аргументы — имена лейблов,
+// а не метрик (sensor, chip), и без этого их сканял бы второй проход.
 function metricNames(expr) {
   const names = new Set();
-  for (const m of expr.matchAll(/([a-zA-Z_:][a-zA-Z0-9_:]*)\s*\{/g)) names.add(m[1]);
-  for (const m of expr.matchAll(/(?:^|[(,\s])([a-zA-Z_:][a-zA-Z0-9_:]*)(?=[)\s,]|$)/g)) {
+  const cleaned = expr.replace(/\b(?:ignoring|on)\s*\([^)]*\)/g, ' ');
+  for (const m of cleaned.matchAll(/([a-zA-Z_:][a-zA-Z0-9_:]*)\s*\{/g)) names.add(m[1]);
+  for (const m of cleaned.matchAll(/(?:^|[(,\s])([a-zA-Z_:][a-zA-Z0-9_:]*)(?=[)\s,]|$)/g)) {
     if (!PROM_FUNCS.has(m[1]) && !PROM_KEYWORDS.has(m[1])) names.add(m[1]);
   }
   return [...names];

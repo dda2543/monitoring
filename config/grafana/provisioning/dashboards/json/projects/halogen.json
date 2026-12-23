@@ -3333,6 +3333,216 @@
       ]
     },
     {
+      "id": 88,
+      "type": "row",
+      "title": "Охлаждение",
+      "description": "Источник: root-крон halogen (textfile → node-exporter → их коллектор → remote_write), лейблы cluster=\"halogen\" job=\"node\". Мощность — пакета APU (CPU+GPU+NPU одним кристаллом, отдельного «ватта видеокарты» на этой машине нет). Обороты считывает Super-IO it8622: чип опознан принудительно (it87 force_id), масштаб RPM не верифицирован — соседние каналы чипа читаются мусором; для тренда это безопасно (сравниваем серию с самой собой), для «паспортных оборотов» — нет. После обновления ядра модуль может не собраться, и серии fan_rpm молча исчезнут. halogen_hwmon_temp_celsius{chip=\"it8622\"} сюда намеренно не взят: какие термисторы за temp1…temp4 — неизвестно. Деление теряет метки, поэтому легенды производных графиков — текст, а не метки. Серии поехали 2026-12-23.",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 120
+      }
+    },
+    {
+      "id": 89,
+      "type": "timeseries",
+      "title": "Мощность (Вт) и температура (°C)",
+      "description": "Сырая пара без нормализации: мощность пакета PPT (amdgpu hwmon) и температура GPU edge. Ориентиры halogen-стороны: 7–10 Вт / ~26 °C на простое, 111–115 Вт / ~66 °C под нагрузкой (замеры 2026-12-15…23). Абсолютные значения зависят от температуры воздуха и профиля нагрузки — для диагностики пыли служат отношения на соседней панели.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 121
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watt",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "id": "refId",
+            "value": "B",
+            "properties": [
+              {
+                "id": "unit",
+                "value": "celsius"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "halogen_hwmon_power_watts{cluster=\"halogen\",chip=\"amdgpu\"}",
+          "legendFormat": "PPT (пакет), Вт"
+        },
+        {
+          "refId": "B",
+          "expr": "halogen_hwmon_temp_celsius{cluster=\"halogen\",chip=\"amdgpu\",sensor=\"edge\"}",
+          "legendFormat": "GPU edge, °C"
+        }
+      ]
+    },
+    {
+      "id": 90,
+      "type": "timeseries",
+      "title": "Обороты кулера (fan2)",
+      "description": "Тахометр вентилятора теплового контура. Реагирует монотонно: 1967–1985 на простое → 2351 → 3260–3479 под нагрузкой (замеры 2026-12-23). Масштаб не верифицирован (см. описание ряда) — сравнивать серию можно только с самой собой. fan3 (второй тахометр, вне теплового контура) не показан. Петля управления кулером живёт в EC, наша сторона читает: в pwm* никто не пишет.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 8,
+        "y": 121
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "rotrpm",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "halogen_hwmon_fan_rpm{cluster=\"halogen\",chip=\"it8622\",sensor=\"fan2\"}",
+          "legendFormat": "fan2, об/мин"
+        }
+      ]
+    },
+    {
+      "id": 91,
+      "type": "timeseries",
+      "title": "Термоиндикаторы: °C/Вт и об/мин/Вт",
+      "description": "Установившийся режим T = T_воздуха + P·R; пыль поднимает тепловое сопротивление R: при той же мощности кристалл горячее и вентилятор крутит быстрее. Отношения снимают сезон (абсолютные °C и RPM зимой и летом несопоставимы), но не профиль нагрузки: сырая форма ездит вместе с нагрузкой, форма «окно GPU busy» считается только по часам загрузки GPU и на простое пуста — пустой график здесь означает «GPU не загружен», а не сломанный запрос. Пока серии не накопили час данных, число бессмысленно (avg_over_time[1h] усредняет то, что есть). Точка отсчёта «чистое железо»: 66 °C при 111–115 Вт ≈ 0,58 °C/Вт (2026-12-15) и fan2 3260 об/мин под нагрузкой (2026-12-23). Датчика воздуха нет — это сырое отношение, а не чистое R. Порогов на панели нет: канон у владельца метрик.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 121
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "id": "refId",
+            "value": "C",
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "avg_over_time(halogen_hwmon_temp_celsius{cluster=\"halogen\",chip=\"amdgpu\",sensor=\"edge\"}[1h]) / ignoring(sensor) avg_over_time(halogen_hwmon_power_watts{cluster=\"halogen\",chip=\"amdgpu\"}[1h])",
+          "legendFormat": "°C/Вт (сырое, с простоем)"
+        },
+        {
+          "refId": "B",
+          "expr": "avg_over_time((halogen_hwmon_temp_celsius{cluster=\"halogen\",chip=\"amdgpu\",sensor=\"edge\"} and on() halogen_gpu_busy_percent{cluster=\"halogen\"} > 50)[1h:1m]) / ignoring(sensor) avg_over_time((halogen_hwmon_power_watts{cluster=\"halogen\",chip=\"amdgpu\"} and on() halogen_gpu_busy_percent{cluster=\"halogen\"} > 50)[1h:1m])",
+          "legendFormat": "°C/Вт (окна загрузки GPU)"
+        },
+        {
+          "refId": "C",
+          "expr": "avg_over_time(halogen_hwmon_fan_rpm{cluster=\"halogen\",chip=\"it8622\",sensor=\"fan2\"}[1h]) / ignoring(chip,sensor) avg_over_time(halogen_hwmon_power_watts{cluster=\"halogen\",chip=\"amdgpu\"}[1h])",
+          "legendFormat": "об/мин/Вт (fan2)"
+        }
+      ]
+    },
+    {
       "id": 67,
       "type": "row",
       "title": "Пробы blackbox",
@@ -3342,7 +3552,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 120
+        "y": 128
       }
     },
     {
@@ -3358,7 +3568,7 @@
         "h": 7,
         "w": 8,
         "x": 0,
-        "y": 121
+        "y": 129
       },
       "fieldConfig": {
         "defaults": {
@@ -3410,7 +3620,7 @@
         "h": 7,
         "w": 8,
         "x": 8,
-        "y": 121
+        "y": 129
       },
       "fieldConfig": {
         "defaults": {
@@ -3462,7 +3672,7 @@
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 121
+        "y": 129
       },
       "fieldConfig": {
         "defaults": {
@@ -3514,7 +3724,7 @@
         "h": 4,
         "w": 8,
         "x": 0,
-        "y": 128
+        "y": 136
       },
       "fieldConfig": {
         "defaults": {
@@ -3567,7 +3777,7 @@
         "h": 4,
         "w": 8,
         "x": 8,
-        "y": 128
+        "y": 136
       },
       "fieldConfig": {
         "defaults": {
@@ -3619,7 +3829,7 @@
         "h": 4,
         "w": 8,
         "x": 16,
-        "y": 128
+        "y": 136
       },
       "fieldConfig": {
         "defaults": {
@@ -3668,7 +3878,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 132
+        "y": 140
       }
     },
     {
@@ -3684,7 +3894,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 133
+        "y": 141
       },
       "fieldConfig": {
         "defaults": {
@@ -3732,7 +3942,7 @@
         "h": 4,
         "w": 4,
         "x": 4,
-        "y": 133
+        "y": 141
       },
       "fieldConfig": {
         "defaults": {
@@ -3780,7 +3990,7 @@
         "h": 4,
         "w": 4,
         "x": 8,
-        "y": 133
+        "y": 141
       },
       "fieldConfig": {
         "defaults": {
@@ -3832,7 +4042,7 @@
         "h": 4,
         "w": 4,
         "x": 12,
-        "y": 133
+        "y": 141
       },
       "fieldConfig": {
         "defaults": {
@@ -3884,7 +4094,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 133
+        "y": 141
       },
       "fieldConfig": {
         "defaults": {
@@ -3950,7 +4160,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 133
+        "y": 141
       },
       "fieldConfig": {
         "defaults": {
@@ -4016,7 +4226,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 137
+        "y": 145
       },
       "fieldConfig": {
         "defaults": {
@@ -4073,7 +4283,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 137
+        "y": 145
       },
       "fieldConfig": {
         "defaults": {
@@ -4127,7 +4337,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 144
+        "y": 152
       }
     },
     {
@@ -4143,7 +4353,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 145
+        "y": 153
       },
       "fieldConfig": {
         "defaults": {
@@ -4195,7 +4405,7 @@
         "h": 4,
         "w": 6,
         "x": 6,
-        "y": 145
+        "y": 153
       },
       "fieldConfig": {
         "defaults": {
@@ -4243,7 +4453,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 145
+        "y": 153
       },
       "fieldConfig": {
         "defaults": {
@@ -4300,7 +4510,7 @@
         "h": 6,
         "w": 24,
         "x": 0,
-        "y": 152
+        "y": 160
       },
       "fieldConfig": {
         "defaults": {
