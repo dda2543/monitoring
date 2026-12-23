@@ -35,10 +35,16 @@ for (const name of ['allowed-targets.txt', 'allowed-targets.local.txt']) {
 // Неизвестный плейсхолдер = опечатка, и в установленный юнит уедет литерал «@FOO@».
 const PLACEHOLDERS = new Set([
   'REPO_DIR', 'GRAFANA_BIND_ADDR', 'GRAFANA_HOST_PORT', 'VM_WRITE_ADDR', 'VM_WRITE_PORT',
-  'MONITORING_SUBNET', 'MONITORING_GATEWAY',
+  'MONITORING_SUBNET', 'MONITORING_GATEWAY', 'PROBE_EGRESS_SUBNET', 'PROBE_EGRESS_GATEWAY',
   'VM_MEMORY_LIMIT', 'VLOGS_MEMORY_LIMIT', 'GRAFANA_MEMORY_LIMIT', 'BLACKBOX_MEMORY_LIMIT',
   'VM_RETENTION', 'VLOGS_RETENTION',
 ]);
+// Не-internal сети, разрешённые решением владельца (2026-12-23: публичная проба
+// halogen, письмо b). Выход наружу имеют только эти сети — и только перечисленные
+// в EGRESS_CONTAINERS контейнеры. monitoring.network обязана оставаться Internal=true:
+// изоляция стенда — главная мера (§11), здесь точечно снята ровно для blackbox.
+const EGRESS_NETWORKS = new Set(['probe-egress.network']);
+const EGRESS_CONTAINERS = new Set(['blackbox']);
 // Плейсхолдеры, которым разрешено пустое значение в host.env: пустой VM_WRITE_ADDR —
 // штатный способ «не публиковать порт VM» (render.sh убирает строку PublishPort целиком).
 const OPTIONAL_PLACEHOLDERS = new Set(['VM_WRITE_ADDR']);
@@ -254,7 +260,12 @@ for (const file of quadletFiles) {
 
   if (file.endsWith('.network')) {
     if (!has(entries, 'Internal', 'true')) {
-      err(short, 'сеть не Internal=true: контейнеры получат выход наружу');
+      if (EGRESS_NETWORKS.has(file)) {
+        warn(short, 'сеть не Internal=true — это разрешённый выход наружу (EGRESS_CONTAINERS: ' +
+          `${[...EGRESS_CONTAINERS].join(', ')}); цели только из scrape.yml, на хосте обязателен firewall-allowlist`);
+      } else {
+        err(short, 'сеть не Internal=true: контейнеры получат выход наружу');
+      }
     } else networkOk = true;
     continue;
   }
@@ -316,6 +327,12 @@ for (const file of quadletFiles) {
   const networks = allValues(entries, 'Network');
   if (!networks.some((n) => n.startsWith('monitoring.network'))) {
     err(short, 'контейнер не подключён к monitoring.network');
+  }
+  for (const n of networks) {
+    const netFile = n.split(':')[0]; // Network= допускает опции через ':'
+    if (EGRESS_NETWORKS.has(netFile) && !EGRESS_CONTAINERS.has(name)) {
+      err(short, `контейнер подключён к egress-сети ${netFile}: наружу вправе выходить только ${[...EGRESS_CONTAINERS].join(', ')}`);
+    }
   }
   for (const pub of allValues(entries, 'PublishPort')) {
     const bind = pub.split(':')[0];

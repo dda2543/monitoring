@@ -1,9 +1,12 @@
 # Blackbox Exporter — пробы tcp/http.
 #
 # Это единственный компонент, который по своей природе обращается к произвольным адресам,
-# то есть готовый SSRF-усилитель. Отсюда три ограничения:
+# то есть готовый SSRF-усилитель. Отсюда ограничения:
 #   1. порт не публикуется на хост — пробировать может только VictoriaMetrics из сети monitoring;
-#   2. сеть Internal=true — наружу отсюда не выйти;
+#   2. monitoring — Internal=true; наружу ведёт вторая сеть probe-egress (решение
+#      владельца 2026-12-23 под публичную пробу halogen). Это единственный выход стенда
+#      наружу: цели — только из config/vm/scrape.yml, на хосте обязателен
+#      firewall-allowlist по этому списку (README, «Внешние пробы»);
 #   3. модулей ICMP нет, поэтому CapAdd нет вообще (ping потребовал бы CAP_NET_RAW).
 # Список целей, которые VM реально пробирует, задан в config/vm/scrape.yml.
 
@@ -15,6 +18,9 @@ RequiresMountsFor=%h/containers
 Image=docker.io/prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
 ContainerName=blackbox
 Network=monitoring.network
+# Вторая сеть — единственный маршрут blackbox наружу (только для целей из scrape.yml).
+# VM достает до blackbox по monitoring.network, ей выход не нужен.
+Network=probe-egress.network
 AutoUpdate=disabled
 
 Volume=@REPO_DIR@/config/blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro,z
