@@ -10,7 +10,7 @@ set -uo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 QUADLET_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd"
-CONTAINERS=(victoria-metrics victorialogs grafana blackbox)
+CONTAINERS=(victoria-metrics victorialogs grafana blackbox snmp-exporter)
 # Имена юнитов — по ИМЕНАМ ФАЙЛОВ манифестов, а не по ContainerName=:
 # victoria-logs.container → victoria-logs.service, хотя контейнер внутри — victorialogs.
 # Раньше здесь стоял неопределённый UNITS, и цикл по нему в bash 5.2 не падал под set -u,
@@ -34,8 +34,10 @@ podman ps --filter network=monitoring \
   --format '  {{.Names}}\t{{.Status}}' 2>&1
 
 echo "=== сети контейнеров (фактически подключённые) ==="
-# Ожидание: у blackbox — monitoring и probe-egress (внешние пробы), у остальных — только
-# monitoring. Одна сеть у blackbox = probe-egress не применилась (устаревший рендер юнита).
+# Ожидание: у blackbox — monitoring и probe-egress (внешние пробы), у snmp-exporter —
+# monitoring и lan-access (SNMP-устройства), у остальных — только monitoring. Одна сеть
+# у blackbox или у коллектора = вторая сеть не применилась (устаревший рендер юнита):
+# install.sh делает start, а не restart, и правку манифеста видно только после restart.
 for c in "${CONTAINERS[@]}"; do
   nets="$(podman inspect "$c" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' 2>/dev/null)"
   printf '  %-18s %s\n' "$c" "${nets:-(контейнер не найден)}"

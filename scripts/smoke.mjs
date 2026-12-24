@@ -23,6 +23,10 @@ const CHECKS = [
   { name: 'victoria-metrics', url: 'http://victoria-metrics:8428/-/healthy' },
   { name: 'victorialogs', url: 'http://victorialogs:9428/health' },
   { name: 'blackbox', url: 'http://blackbox:9115/-/healthy' },
+  // snmp_exporter — тот же exporter-toolkit, что у blackbox, поэтому /-/healthy у него
+  // тоже есть. 404 здесь означает не «сервис мёртв», а другую версию: сверьте с
+  // `podman logs snmp-exporter` и поправьте путь, а не глушите проверку.
+  { name: 'snmp-exporter', url: 'http://snmp-exporter:9116/-/healthy' },
 ];
 // Сквозная проба: blackbox должен достать до VM и получить 2xx (модуль http_2xx из blackbox.yml).
 const E2E_URL =

@@ -13,7 +13,7 @@ QUADLET_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd"
 IMAGES_FILE="$REPO_DIR/deploy/podman/images.txt"
 HOST_ENV="$REPO_DIR/deploy/host.env"
 HOST_ENV_LOCAL="$REPO_DIR/deploy/host.env.local"
-UNITS=(victoria-metrics victoria-logs grafana blackbox-exporter)
+UNITS=(victoria-metrics victoria-logs grafana blackbox-exporter snmp-exporter)
 
 log() { printf '%s\n' "$*"; }
 warn() { printf 'ПРЕДУПРЕЖДЕНИЕ: %s\n' "$*" >&2; }
@@ -59,7 +59,8 @@ to_mb() { case "$1" in
   *)  echo 0 ;;
 esac; }
 NEED_MB=$(( $(to_mb "$VM_MEMORY_LIMIT") + $(to_mb "$VLOGS_MEMORY_LIMIT") +
-             $(to_mb "$GRAFANA_MEMORY_LIMIT") + $(to_mb "$BLACKBOX_MEMORY_LIMIT") ))
+             $(to_mb "$GRAFANA_MEMORY_LIMIT") + $(to_mb "$BLACKBOX_MEMORY_LIMIT") +
+             $(to_mb "${SNMP_EXPORTER_MEMORY_LIMIT:-0}") ))
 AVAIL_MB=$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)
 [ "$NEED_MB" -le "$AVAIL_MB" ] ||
   die "лимиты памяти в host.env ($NEED_MB MB) не помещаются в RAM хоста ($AVAIL_MB MB) — уменьшите их в deploy/host.env"
@@ -166,6 +167,17 @@ ensure_secret() {
 }
 ensure_secret grafana_secret_key
 ensure_secret grafana_admin_password
+
+# --- секрет SNMP-коллектора ---------------------------------------------
+# В отличие от grafana_* этот нельзя сгенерировать молча: community обязана совпадать с
+# той, что настроена на устройстве, а знать её должен человек. Поэтому install.sh только
+# проверяет наличие — значения не печатает и не создаёт. Проверяем до старта: без секрета
+# контейнер не поднимется (у нас явный --config.file), и systemd устроил бы краш-цикл там,
+# где не хватает одной команды администратора.
+if ! podman secret ls --format '{{.Name}}' 2>/dev/null | grep -qx snmp_config; then
+  die "нет podman-секрета snmp_config — SNMP-коллектору не с чем стартовать. Соберите конфиг (README, «Метрики устройств по SNMP») и создайте его сами: podman secret create snmp_config /путь/вне/репозитория/snmp.yml"
+fi
+log "секрет snmp_config существует (содержимое не проверяем и не печатаем)"
 
 # --- размещение данных --------------------------------------------------
 # Два режима: named volumes (по умолчанию) или каталог из MONITORING_DATA_DIR.

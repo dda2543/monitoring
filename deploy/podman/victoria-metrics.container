@@ -25,6 +25,10 @@ PublishPort=@VM_WRITE_ADDR@:@VM_WRITE_PORT@:8428
 Volume=vm-data:/storage
 # Конфиг скрейпинга только для чтения. @REPO_DIR@ подставляет scripts/install.sh.
 Volume=@REPO_DIR@/config/vm/scrape.yml:/etc/vm/scrape.yml:ro,z
+# Цели, заданные адресом конкретной инфраструктуры (SNMP-устройства и т. п.), в трекаемом
+# scrape.yml не живут — они приходят каталогом отсюда (file_sd, см. config/vm/targets/).
+# Каталог трекается пустым (там только README), содержимое — в .gitignore.
+Volume=@REPO_DIR@/config/vm/targets:/etc/vm/targets:ro,z
 
 # VM внутри собственной network namespace: localhost для неё — она сама.
 # small/bigMergeConcurrency=1: фоновые слияния частей читают и пишут на тот же

@@ -15,3 +15,7 @@ deploy/allowed-targets.local.txt
 run/
 .run/
 *.log
+
+# Цели file_sd: адреса устройств конкретной инфраструктуры (SNMP и т. п.) в публичный
+# репозиторий не едут — каталог трекается README'ом, содержимое нет.
+config/vm/targets/*.json

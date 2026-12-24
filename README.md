@@ -16,6 +16,7 @@
 | VictoriaLogs | логи | `victorialogs:9428` | `@VLOGS_QUERY_ADDR@:9428` — запрос логов (см. «Запрос логов») |
 | Grafana | интерфейс | `grafana:3000` | `0.0.0.0:3000` (адрес — `GRAFANA_BIND_ADDR`) |
 | Blackbox Exporter | пробы tcp/http | `blackbox:9115` | не публикуется |
+| SNMP Exporter | метрики устройств (роутер) | `snmp-exporter:9116` | не публикуется; ходит в LAN сетью `lan-access` |
 
 ```
         LAN: браузер по DNS-имени сервера
@@ -31,6 +32,12 @@
 Grafana — порт на адресе из `GRAFANA_BIND_ADDR` (по умолчанию `0.0.0.0`, то есть доступна
 из локальной сети по DNS-имени сервера; доступа из интернета нет).
 
+Изоляция снята точечно и только для двух контейнеров, каждый в своей не-internal сети:
+`blackbox` — сеть `probe-egress` (публичные пробы, решение 2026-12-23) и `snmp-exporter` —
+сеть `lan-access` (SNMP-обход устройств LAN, решение 2026-12-24). Сети не смешиваются:
+у них разные маршруты и разные firewall-обязательства, и `scripts/validate.mjs` следит,
+что в каждой из них стоит ровно предназначенный ей контейнер.
+
 ## Профиль безопасности
 
 Одинаков для всех контейнеров, отличия — в таблице ниже.
@@ -38,7 +45,7 @@ Grafana — порт на адресе из `GRAFANA_BIND_ADDR` (по умолч
 | Мера | Значение | Зачем |
 |---|---|---|
 | Запуск | rootless podman, systemd `--user` | ни одного root-процесса на хосте |
-| `User=` | `65534` (VM, VL, blackbox), `472` (Grafana) | процесс в контейнере не root |
+| `User=` | `65534` (VM, VL, blackbox, snmp-exporter), `472` (Grafana) | процесс в контейнере не root |
 | `--cap-drop=ALL` | везде, `CapAdd` нет ни у кого | нет ICMP, нет монтирования, нет смены uid |
 | `NoNewPrivileges=true` | везде | ни setuid, ни execve с правами |
 | `ReadOnly=true` | везде | бинарники и конфиг неизменяемы во время работы |
@@ -46,7 +53,7 @@ Grafana — порт на адресе из `GRAFANA_BIND_ADDR` (по умолч
 | `--memory-swap=0` + `--memory=` | везде | нет swap-обхода лимита, нет забоя памяти хоста |
 | `--pids-limit=` | 128…512 | fork-bomb упрётся в лимит, а не в хост |
 | `AutoUpdate=disabled` | везде | образ подменяется только руками человека |
-| `Secret=` (файл), не `Environment=` | Grafana | пароль не виден в `podman inspect` и в `/proc/*/environ` |
+| `Secret=` (файл), не `Environment=` | Grafana, SNMP-коллектор | пароль и SNMP-community не видны в `podman inspect` и в `/proc/*/environ`; у коллектора секрет — весь файл `snmp.yml` с `auths:` (создаёт человек, `install.sh` только проверяет наличие) |
 | `PublishPort` | три порта: дашборд Grafana (`GRAFANA_BIND_ADDR`), приём метрик VM (`VM_WRITE_ADDR`) и запрос логов VL (`VLOGS_QUERY_ADDR`), по умолчанию `0.0.0.0` | наружу смотрит минимум; сервер в LAN, доступа из интернета нет (решение владельца 2026-12-13, порт логов — 2026-12-24). Порт VM отдаёт весь API VM без аутентификации — см. «Приём метрик»; порт VL — весь API VictoriaLogs без аутентификации, см. «Запрос логов» |
 
 Флаги `--cap-drop`, `--memory`, `--memory-swap`, `--pids-limit` передаются через
@@ -569,6 +576,107 @@ RFC3164 с PRI, hostname и меткой времени:
 После настройки логи ищутся по тексту, по префиксу тем и по тегу. Ретеншен — общий,
 `VLOGS_RETENTION`.
 
+## Метрики устройств по SNMP (решение владельца 2026-12-24)
+
+Логи роутера уже приезжают в VictoriaLogs по syslog (раздел выше), метрик от него не было
+никаких. Выбранный путь: опрашивает стенд, устройство ничего не отправляет — коллектор
+живёт в составе (`snmp-exporter`), роутер отвечает на SNMP только хосту мониторинга.
+
+| Что | Где |
+|---|---|
+| контейнер коллектора | `deploy/podman/snmp-exporter.container` — `snmp-exporter:9116`, порт не публикуется |
+| доступ в LAN | `deploy/podman/lan-access.network` — не-internal, только этот контейнер |
+| доступ (community) | podman-секрет `snmp_config`, файла в репозитории нет; шаблон — `config/snmp/snmp-auths.example.yaml` |
+| форма запроса | `config/vm/scrape.yml`, job `snmp_mikrotik` |
+| адреса устройств | `config/vm/targets/*.json` (в `.gitignore`), приезжают `file_sd` |
+
+### 1. Конфиг коллектора — делает человек, один раз
+
+`snmp_exporter` читает ОДИН `--config.file`, в котором лежат и `auths:` (доступ), и
+`modules:` (что читать). Модули руками не пишут: образ носит сгенерированный `snmp.yml`,
+и только в нём имена OID'ов соответствуют схеме этой версии экспортёра. Поэтому конфиг
+секрета = встроенный файл образа + ваша community:
+
+```bash
+# референс берём из images.txt, чтобы не разъезжался с пином
+IMG=$(grep -m1 '^docker.io/prom/snmp-exporter' deploy/podman/images.txt | awk '{print $1"@"$2}')
+podman pull "$IMG"
+podman run --rm --entrypoint cat "$IMG" /etc/snmp_exporter/snmp.yml > ~/snmp.yml
+grep -nE '^[a-z_0-9]+:' ~/snmp.yml | head -40    # какие модули вообще есть в этой версии
+```
+
+В полученном файле правят только `auths:` — добавляют своё имя доступа и community
+(шаблон и пояснение к `version`/`timeout` — `config/snmp/snmp-auths.example.yaml`). Имя
+доступа — то, что передаёт `scrape.yml` параметром `auth=`; меняете его — правьте и там.
+Затем:
+
+```bash
+podman secret create snmp_config ~/snmp.yml
+```
+
+Файл остаётся вне репозитория: community — credential, в публичном проекте её быть не
+должно. `install.sh` секреты Grafana создаёт сам, а этот только проверяет: нет —
+остановится и подскажет команду, а не поднимет контейнер в краш-цикл.
+
+### 2. Доступ на устройстве (MikroTik — настраивает владелец)
+
+```
+/snmp set enabled=yes
+/snmp community set [find] name=<ваша-community> addresses=<адрес-хоста-мониторинга>/32
+/ip firewall filter add chain=input protocol=udp dst-port=161 src-address=<адрес-хоста> action=accept
+```
+
+`addresses=` (источник) — не украшение: без неё community читается с любого адреса сети.
+Важная тонкость rootless podman: пробы из контейнера masquerade'ятся через хост, и
+устройство видит **адрес хоста**, а не адрес контейнера, — поэтому правило и пишут по
+адресу хоста. Проверить после первого скрейпа счётчиком правила: если оно не растёт,
+правило не про тот адрес.
+
+### 3. Проверка
+
+Порт 9116 не опубликован — ходить надо изнутри сети `monitoring`, тем же способом, что и
+`smoke.mjs` (в образе Grafana есть `wget`, у остальных — scratch):
+
+```bash
+# коллектор жив
+bash scripts/smoke.mjs | grep snmp-exporter
+# обход конкретного устройства: адрес — из config/vm/targets/*.json
+podman exec grafana wget -qO- \
+  'http://snmp-exporter:9116/snmp?target=<адрес>&module=if_mib&auth=routeros&port=161' | head -20
+```
+
+В выводе обхода смотрят на `snmp_scrape_walk_duration_seconds` (сколько шёл обход — если
+близко к `scrape_timeout` из `scrape.yml`, модуль надо сужать) и на то, что метрик цели
+вообще больше нуля: пустой ответ при живом коллекторе означает отсутствующий модуль или
+неподходящую community, а не «нет данных». Со стороны VM проверять так:
+
+```
+count({job="snmp_mikrotik"})
+```
+
+### 4. Обязательства на хосте вместе с `lan-access`
+
+Эта сеть — второй (после `probe-egress`) выход стенда за пределы изоляции, и по
+файрволу он отдельный: `udp/161` наружу разрешён только по списку адресов из
+`config/vm/targets/`. Интернетом из этой сети пользоваться нечем — целей там нет, и
+разрешение на 161 не должно превращаться в «разрешено всё».
+
+### Что в этом разделе не подтверждено
+
+Репозиторий не может это проверить офлайн (реестры закрыты, устройств из песочницы не
+видно) — подтверждается на хосте, по порядку:
+
+* сам pull пропинзованного образа на хосте: digest v0.31.0 снят из реестра 2026-12-24 и
+  записан в `images.txt`, но `install.sh` ещё не сверял его с хранилищем и архитектурой;
+* есть ли модуль `if_mib`/`mikrotik` у этой версии — grep'ом извлечённого `snmp.yml`
+  (шаг 1), а не по памяти;
+* схема `auths:` в v0.31 (`timeout`/`retries` на уровне доступа) — подтверждается стартом
+  контейнера: на неверный ключ экспортёр не ругается молча, он его игнорирует;
+* принимает ли quadlet 5.7.0 ключ `Secret=` с `target=` — `bash scripts/check-quadlet-keys.sh`
+  и факт появления `snmp-exporter.service` (`install.sh` проверяет `LoadState` до start);
+* что именно RouterOS отдаёт по SNMP и влезает ли полный обход интерфейсов в лимит
+  `SNMP_EXPORTER_MEMORY_LIMIT` (по умолчанию 96m).
+
 ## VictoriaLogs в Grafana
 
 Нужен плагин `victorialogs-datasource`. Он не ставится автоматически: `download.grafana.com`
@@ -587,6 +695,7 @@ RFC3164 с PRI, hostname и меткой времени:
 | логи (VL) | `VLOGS_RETENTION` = 14 суток | `VLOGS_MEMORY_LIMIT` = 1g |
 | Grafana | — | `GRAFANA_MEMORY_LIMIT` = 512m |
 | blackbox | — | `BLACKBOX_MEMORY_LIMIT` = 128m |
+| snmp-exporter | — | `SNMP_EXPORTER_MEMORY_LIMIT` = 96m |
 
 Сумма лимитов — это то, сколько стенд попросит у хоста; `install.sh` сверяет её с RAM
 и отказывается ставиться, если не помещается. На машине с 1–2 GB памяти начинайте с 512m/512m/256m/64m.

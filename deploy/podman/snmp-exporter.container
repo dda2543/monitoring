@@ -1,0 +1,76 @@
+# SNMP-коллектор (prom/snmp-exporter) — метрики устройств локальной сети.
+#
+# Первый и пока единственный клиент — роутер MikroTik (решение владельца 2026-12-24:
+# метрики роутера путём A, коллектор живёт в стенде; логи того же роутера уже идут
+# по syslog в VictoriaLogs).
+#
+# Права и сеть:
+#   1. порт НЕ публикуется на хост — опрашивать коллектор может только VictoriaMetrics
+#      из сети monitoring (как у blackbox);
+#   2. наружу ведёт отдельная сеть lan-access, и только у этого контейнера (см. тот файл);
+#      monitoring остаётся Internal=true;
+#   3. capabilities нет: SNMP — UDP на 161, raw-сокеты не нужны.
+#
+# Community НЕ лежит в репозитории и не попадает в Environment=: оно в podman-секрете
+# snmp_config, который монтируется файлом конфига (Secret= ниже). Файл с community
+# существует только на хосте, создаёт его человек:
+#   podman secret create snmp_config ~/.config/monitoring/snmp.yml
+# Шаблон со структурой — config/snmp/snmp.yml.example; install.sh проверяет, что секрет
+# есть, и молча не поднимает коллектор без него.
+
+[Unit]
+Description=monitoring: SNMP Exporter
+RequiresMountsFor=%h/containers
+
+[Container]
+# Тег подтверждён против реестра 2026-12-24 выводом владельца (`podman search --list-tags
+# --limit 200`): v0.31.0 — самый свежий из обычных, есть ещё v0.31.0-busybox и
+# v0.31.0-distroless (обычный берём как есть, варианты не нужны).
+# Digest — манифеста-ИНДЕКСА (мультиарх: amd64 arm arm64 ppc64le riscv64 s390x), снят
+# 2026-12-24 заголовком Docker-Content-Digest (`60-index-digests.sh`), тот же в
+# deploy/podman/images.txt. install.sh сверяет пин с хранилищем и архитектурой хоста.
+Image=docker.io/prom/snmp-exporter:v0.31.0@sha256:e5f1aba929145cea2a3bad89c29959efaec0dc26fb87e3761414616a1a392c1c
+ContainerName=snmp-exporter
+# Порядок Network= не косметический (тот же урок, что у blackbox): маршрут по умолчанию
+# получает одна сеть, а адреса устройств лежат вне подсети lan-access — то есть коллектор
+# идёт к ним по маршруту по умолчанию. lan-access первой: иначе дефолтный маршрут
+# уходит в internal-сеть monitoring и пробы становятся «network is unreachable».
+# Проверка на хосте: podman inspect snmp-exporter --format '{{json .NetworkSettings.Networks}}'
+# — должны быть обе сети. Сам обход проверяют из сети monitoring способом из README,
+# «Метрики устройств по SNMP»: `podman exec grafana wget -qO- 'http://snmp-exporter:9116/snmp?…'`
+# (Grafana — единственный образ стенда с wget внутри; есть ли он в этом образе — зависит
+# от варианта, обычный v0.31.0 это проверяет одной командой на хосте).
+Network=lan-access.network
+Network=monitoring.network
+AutoUpdate=disabled
+
+# Конфиг с community — из podman-секрета, только для чтения. Монтируем файлом ровно
+# туда, куда указывает --config.file ниже: явный флаг нужен затем, чтобы отсутствующий
+# секрет был видимой ошибкой старта, а не тихой подменой на встроенный snmp.yml образа
+# (в нём community «public» — коллектор бы поднялся и молча скрейпил не тем).
+Secret=snmp_config,type=mount,target=/etc/snmp_exporter/snmp.yml
+
+# Адрес не публикуем: см. шапку. Опрос — только из сети monitoring.
+Exec=\
+  --config.file=/etc/snmp_exporter/snmp.yml \
+  --log.level=info
+
+# --- минимальные права ---
+User=65534:65534
+ReadOnly=true
+# 16m — под read-only rootfs: экспортёру некуда писать, а /tmp он трогает при старте.
+# Результат SNMP-обхода живёт в RAM (лимит ниже), а не здесь.
+Tmpfs=/tmp:rw,noexec,nosuid,size=16m
+NoNewPrivileges=true
+# CapDrop/MemoryLimit/MemorySwapLimit/PidsLimit — только через PodmanArgs: podman 5.4.2
+# этих ключей не знает, а 5.7.0 знает из них только PidsLimit (аудит на хосте 2026-12-24).
+# Единый механизм работает на обеих версиях; переход на ключи — решение владельца.
+PodmanArgs=--cap-drop=ALL --memory=@SNMP_EXPORTER_MEMORY_LIMIT@ --memory-swap=0 --pids-limit=128
+
+[Service]
+Restart=always
+RestartSec=5s
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=default.target
