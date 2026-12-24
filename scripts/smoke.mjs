@@ -140,21 +140,29 @@ if (!vm) {
 }
 
 // Запрос логов из VL (порт опубликован на адрес из VLOGS_QUERY_ADDR — тот же механизм,
-// что у порта VM). Проверяем /health С ХОСТА: это про саму публикацию (есть ли маршрут
-// хост → контейнер и слушает ли VL на внешнем интерфейсе), а не про живость VL — то же
-// самое изнутри сети уже покрыто CHECKS.
-// Путь LogsQL-запроса (select/logsql/query) намеренно не проверяем: он не сверен с живой
-// сборкой (README, «Что пока не подтверждено»), а 404 от него выглядел бы как сломанный
-// порт. Проверить его руками: curl -s 'http://127.0.0.1:<VLOGS_QUERY_PORT>/select/logsql/query?query=*'
+// что у порта VM). Проба двойная, как у VM: /health с ХОСТА подтверждает саму публикацию
+// (маршрут хост → контейнер есть, VL слушает на внешнем интерфейсе), а заведомо битый
+// LogsQL-запрос подтверждает, что эндпоинт на месте и запросы разбирает — 400 здесь значит
+// «принял и отверг пустой запрос», а не «сломано».
+// Проверено на хосте 2026-12-24: `query=*` → 200 (тело пустое — логов в базе нет), пустой
+// `query` → 400 «`query` arg cannot be empty». На содержимое базы пробу не строим:
+// источников логов в стенде пока нет, и 200 с пустым ответом ничего не доказывает.
 const vl = publishedBase(published, 'victorialogs', 9428);
 if (!vl) {
-  record('vlogs query', 'victorialogs:9428', false, 'порт VL не опубликован (VLOGS_QUERY_ADDR пуст?)');
+  record('vlogs health', 'victorialogs:9428', false, 'порт VL не опубликован (VLOGS_QUERY_ADDR пуст?)');
 } else {
   try {
     const res = await fetch(`${vl.url}/health`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    record('vlogs query', `${vl.url}/health`, res.ok, `HTTP ${res.status} (bind ${vl.bind})`);
+    record('vlogs health', `${vl.url}/health`, res.ok, `HTTP ${res.status} (bind ${vl.bind})`);
   } catch (e) {
-    record('vlogs query', `${vl.url}/health`, false, firstLine(e));
+    record('vlogs health', `${vl.url}/health`, false, firstLine(e));
+  }
+  try {
+    const res = await fetch(`${vl.url}/select/logsql/query?query=`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    record('vlogs query', `${vl.url}/select/logsql/query`, res.status === 400,
+      res.status === 400 ? 'HTTP 400 (эндпоинт на месте, пустой запрос отвергнут)' : `HTTP ${res.status} (ожидаем 400 на пустом запросе)`);
+  } catch (e) {
+    record('vlogs query', `${vl.url}/select/logsql/query`, false, firstLine(e));
   }
 }
 
