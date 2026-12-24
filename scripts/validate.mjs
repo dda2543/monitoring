@@ -10,6 +10,8 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
+import { parseImageRef } from './image-ref.mjs';
+
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PODMAN_DIR = path.join(ROOT, 'deploy', 'podman');
 const REPO_TOKEN = '@REPO_DIR@';
@@ -285,8 +287,10 @@ for (const file of quadletFiles) {
   const images = allValues(entries, 'Image');
   if (images.length !== 1) err(short, `нужен ровно один Image= (найдено ${images.length})`);
   for (const img of images) {
-    const tag = img.split(':').pop();
-    if (!img.includes(':')) err(short, `Image без тега: ${img}`);
+    // Тег — разбором, а не `img.split(':').pop()`: для пина `tag@digest` так брали хвост
+    // digest'а, и проверка «latest запрещён» не срабатывала ни на одном образе стенда.
+    const { tag, digest } = parseImageRef(img);
+    if (!tag && !digest) err(short, `Image без тега и без digest: ${img}`);
     else if (tag === 'latest') err(short, `тег latest запрещён: ${img}`);
   }
 
