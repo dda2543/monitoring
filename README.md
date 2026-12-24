@@ -158,7 +158,7 @@ ssh -L 3000:127.0.0.1:3000 <user>@<хост>   # затем открыть http:
 ```bash
 bash scripts/render.sh ~/.config/containers/systemd        # то же, что делает install.sh
 systemctl --user daemon-reload
-systemctl --user restart <юниты изменённых манифестов>     # имена по файлам: blackbox-exporter, не blackbox
+systemctl --user restart <юниты изменённых манифестов>     # имена по файлам: victoria-logs, не victorialogs; blackbox-exporter, не blackbox
 ```
 
 `install.sh` тоже перерендеривает и идемпотентен, но он выполняет `start`, а не `restart`, —
