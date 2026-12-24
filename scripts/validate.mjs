@@ -22,7 +22,7 @@ const REPO_TOKEN = '@REPO_DIR@';
 // allowed-targets.local.txt — парная пара по образцу host.env / host.env.local: в нём
 // реальные адреса хоста и в .gitignore не попадает в историю. Трекаемый файл остаётся
 // документацией формата, локальный — рабочим списком.
-const KNOWN_CONTAINERS = new Set(['victoria-metrics', 'victorialogs', 'grafana', 'blackbox']);
+const KNOWN_CONTAINERS = new Set(['victoria-metrics', 'victorialogs', 'grafana', 'blackbox', 'snmp-exporter']);
 const KNOWN_OTHER = new Set(['localhost', '127.0.0.1']);
 for (const name of ['allowed-targets.txt', 'allowed-targets.local.txt']) {
   const file = path.join(ROOT, 'deploy', name);
@@ -40,15 +40,24 @@ const PLACEHOLDERS = new Set([
   'VLOGS_QUERY_ADDR', 'VLOGS_QUERY_PORT',
   'VLOGS_SYSLOG_ADDR', 'VLOGS_SYSLOG_PORT', 'VLOGS_SYSLOG_TZ',
   'MONITORING_SUBNET', 'MONITORING_GATEWAY', 'PROBE_EGRESS_SUBNET', 'PROBE_EGRESS_GATEWAY',
+  'LAN_ACCESS_SUBNET', 'LAN_ACCESS_GATEWAY',
   'VM_MEMORY_LIMIT', 'VLOGS_MEMORY_LIMIT', 'GRAFANA_MEMORY_LIMIT', 'BLACKBOX_MEMORY_LIMIT',
+  'SNMP_EXPORTER_MEMORY_LIMIT',
   'VM_RETENTION', 'VLOGS_RETENTION',
 ]);
-// Не-internal сети, разрешённые решением владельца (2026-12-23: публичная проба
-// halogen, письмо b). Выход наружу имеют только эти сети — и только перечисленные
-// в EGRESS_CONTAINERS контейнеры. monitoring.network обязана оставаться Internal=true:
-// изоляция стенда — главная мера (§11), здесь точечно снята ровно для blackbox.
-const EGRESS_NETWORKS = new Set(['probe-egress.network']);
-const EGRESS_CONTAINERS = new Set(['blackbox']);
+// Не-internal сети, разрешённые решением владельца, и кому из контейнеров в них быть.
+//   probe-egress — 2026-12-23 (публичная проба halogen, письмо b), только blackbox;
+//   lan-access   — 2026-12-24 (метрики роутера), только snmp-exporter.
+// Связь «сеть → список контейнеров», а не два независимых множества: коллектор в
+// probe-egress формально прошёл бы проверку «такой контейнер вообще имеет egress», хотя
+// сеть предназначена другому. Смысл инварианта — «одна не-internal сеть под одну задачу и
+// под один контейнер», поэтому и проверяется пара.
+// monitoring.network обязана оставаться Internal=true: изоляция стенда — главная мера
+// (§11), здесь она точечно снята ровно для двух контейнеров.
+const EGRESS = new Map([
+  ['probe-egress.network', new Set(['blackbox'])],
+  ['lan-access.network', new Set(['snmp-exporter'])],
+]);
 // Плейсхолдеры, которым разрешено пустое значение в host.env: пустой адрес публикации —
 // штатный способ «не публиковать порт» (render.sh убирает строку PublishPort целиком).
 // Пустой VM_WRITE_ADDR = приём метрик только изнутри сети, пустой VLOGS_QUERY_ADDR = то же
@@ -182,8 +191,16 @@ function scrapeTargets(file) {
   const modules = [];
   // Хост из цели: «host:port» и «scheme://host/path» (blackbox-цели пишутся URL).
   const hostOf = (v) => v.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, '').split(/[/:]/)[0];
+  // Параметр module= в scrape.yml значит разное в зависимости от того, КТО его читает:
+  // у blackbox-проб (metrics_path: /probe) это модуль blackbox.yml, у SNMP-обхода
+  // (/snmp) — модуль snmp.yml коллектора. Сверять с blackbox.yml можно только первые,
+  // иначе job snmp_mikrotik получает «module=if_mib нет в blackbox.yml» за чужой модуль.
+  let job = { metricsPath: null };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    if (/^\s*-\s*job_name:/.test(line)) job = { metricsPath: null };
+    const mp = line.match(/metrics_path:\s*["']?([^\s"']+)/);
+    if (mp) job.metricsPath = mp[1];
     const inline = line.match(/targets:\s*\[(.*)\]/);
     if (inline) {
       for (const t of inline[1].split(',')) {
@@ -205,7 +222,7 @@ function scrapeTargets(file) {
     const mod = line.match(/module:\s*\[(.*)\]/);
     if (mod) for (const m of mod[1].split(',')) {
       const v = m.trim().replace(/^["']|["']$/g, '');
-      if (v) modules.push({ name: v, line: i + 1 });
+      if (v) modules.push({ name: v, line: i + 1, viaBlackbox: job.metricsPath === '/probe' });
     }
   }
   return { targets, modules };
@@ -272,9 +289,9 @@ for (const file of quadletFiles) {
 
   if (file.endsWith('.network')) {
     if (!has(entries, 'Internal', 'true')) {
-      if (EGRESS_NETWORKS.has(file)) {
-        warn(short, 'сеть не Internal=true — это разрешённый выход наружу (EGRESS_CONTAINERS: ' +
-          `${[...EGRESS_CONTAINERS].join(', ')}); цели только из scrape.yml, на хосте обязателен firewall-allowlist`);
+      if (EGRESS.has(file)) {
+        warn(short, 'сеть не Internal=true — это разрешённый выход наружу, и только для: ' +
+          `${[...EGRESS.get(file)].join(', ')}. Цели только из scrape.yml, на хосте обязателен firewall-allowlist`);
       } else {
         err(short, 'сеть не Internal=true: контейнеры получат выход наружу');
       }
@@ -292,6 +309,11 @@ for (const file of quadletFiles) {
     const { tag, digest } = parseImageRef(img);
     if (!tag && !digest) err(short, `Image без тега и без digest: ${img}`);
     else if (tag === 'latest') err(short, `тег latest запрещён: ${img}`);
+    // Пин обязателен, и именно индексный (multiarch): теговый Image= разрешается в образ
+    // той архитектуры, где запустили, а digest одного образа на другой даёт
+    // «Exec format error» (проверено 2026-12-20 при переезде). Требование здесь затем,
+    // чтобы новый манифест не уехал на хост без пина — digest берут из images.txt.
+    if (tag && !digest) err(short, `Image=${img}: нет digest'а — пин по манифесту-индексу обязателен (deploy/podman/images.txt, README «Образы»)`);
   }
 
   // 2. базовый профиль минимальных прав
@@ -344,8 +366,9 @@ for (const file of quadletFiles) {
   }
   for (const n of networks) {
     const netFile = n.split(':')[0]; // Network= допускает опции через ':'
-    if (EGRESS_NETWORKS.has(netFile) && !EGRESS_CONTAINERS.has(name)) {
-      err(short, `контейнер подключён к egress-сети ${netFile}: наружу вправе выходить только ${[...EGRESS_CONTAINERS].join(', ')}`);
+    const allowed = EGRESS.get(netFile);
+    if (allowed && !allowed.has(name)) {
+      err(short, `контейнер подключён к egress-сети ${netFile}: в этой сети вправе быть только ${[...allowed].join(', ')}`);
     }
   }
   for (const pub of allValues(entries, 'PublishPort')) {
@@ -410,7 +433,14 @@ const scrapeFile = path.join(ROOT, 'config/vm/scrape.yml');
 if (existsSync(scrapeFile)) {
   const { targets, modules: used } = scrapeTargets(scrapeFile);
   for (const m of used) {
-    if (!modules.has(m.name)) err(rel(scrapeFile), `строка ${m.line}: module=${m.name} нет в blackbox.yml`);
+    if (m.viaBlackbox) {
+      if (!modules.has(m.name)) err(rel(scrapeFile), `строка ${m.line}: module=${m.name} нет в blackbox.yml`);
+      continue;
+    }
+    // Офлайн не проверить: snmp.yml лежит внутри образа коллектора и собирается на хосте.
+    // Предупреждение здесь затем, чтобы «No data» по несуществующему модулю не выглядело
+    // исправной панелью — список модулей печатает сам коллектор (README, «Метрики…»).
+    warn(rel(scrapeFile), `строка ${m.line}: module=${m.name} относится не к blackbox (metrics_path не /probe) — есть ли такой модуль у коллектора сверяйте на хосте`);
   }
   for (const t of targets) {
     if (KNOWN_CONTAINERS.has(t.host) || KNOWN_OTHER.has(t.host)) continue;
