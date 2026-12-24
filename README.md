@@ -391,22 +391,36 @@ egress стенду ради них не нужен: `monitoring` остаётс
 /log print help          # какие подразделы есть именно в этой версии
 ```
 
-- **RouterOS 6.x:** удалённый адрес — отдельный подраздел:
-  `/log remote add target=<адрес хоста стенда> port=6514 protocol=udp`.
-- **RouterOS 7.x:** подраздела `/log remote` нет (он даёт
-  `bad command name remote`), удалённый syslog — это **действие** и правило, которое его
-  вызывает:
-  `/log action add name=remote-mon type=remote remote=<адрес хоста стенда> port=6514 protocol=udp`
-  и `/log rule add name=remote-all severity=info action=remote-mon`.
+Удалённый syslog в RouterOS — это **действие и правило, которое его вызывает**, в обеих
+ветках; различаются имя меню и название порта. Подраздела `/log remote` нет ни там ни там —
+отсюда `bad command name remote` (проверено на роутере владельца 2026-12-24).
 
-Написание параметров в обеих ветках уточняйте `?` на месте — оно менялось, и точные
-списки категорий/полей зависят от версии.
+- **Ветка `/system logging action`** (параметр `remote-port`) — команда принята на роутере
+  владельца:
 
-Важно про смысл: удалённый адрес получает **не «всё подряд»**, а категории и уровни тех
-правил, у которых в `action=` указано это действие (`/log rule print`, чтобы увидеть, что
-уже есть, и не задвоить). Исходящий syslog правил на `input` роутера не требует — это
-исходный трафик; а на хосте, если там `ingress-guard.nft`, разрешите `udp/6514` с адреса
-отправителя.
+  ```routeros
+  /system logging action add name=remotesyslog target=remote remote=<адрес хоста стенда> remote-port=6514 protocol=udp
+  /system logging add name=remote-all severity=info action=remotesyslog
+  ```
+
+- **Ветка `/log action`** (параметр `port`):
+
+  ```routeros
+  /log action add name=remotesyslog type=remote remote=<адрес хоста стенда> port=6514 protocol=udp
+  /log rule add name=remote-all severity=info action=remotesyslog
+  ```
+
+Как понять свою: `/log print help` и `:put [/system resource get version]`; имена
+параметров уточнять `?` на месте — они менялись между версиями.
+
+**Действие само ничего не рассылает.** Логи уходят туда, только если в правиле
+(`action=`) указано это действие, — без второго шага роутер молчит, и это не ошибка
+связи, а недоделанная настройка. Категории в правиле лучше перечислить явно:
+`categories=` по умолчанию берёт всё, и в стенд полетит весь поток. Посмотрите существующие
+правила (`/system logging print` / `/log rule print`), чтобы не задвоить.
+
+Исходящий syslog правил на `input` роутера не требует — это исходный трафик; а на хосте,
+если там `ingress-guard.nft`, разрешите `udp/6514` с адреса отправителя.
 
 Проверить приём, не трогая роутер, можно с любой машины в локальной сети:
 `logger -n <адрес хоста стенда> -P 6514 -d "проверка syslog"`, затем тот же
