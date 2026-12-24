@@ -168,7 +168,10 @@ try {
 }
 
 // Декларировано публиковать ровно эти сервисы; любой другой «->» — случайная утечка порта.
-const EXPECTED_PUBLISHED = new Set(['grafana', 'victoria-metrics']);
+// Список = «порт опубликован по умолчанию»: при пустом VM_WRITE_ADDR/VLOGS_QUERY_ADDR
+// соответствующая проба выше сама пишет FAIL («порт не опубликован»), а этот набор
+// менять не нужно — отсутствие публикации утечкой не считается.
+const EXPECTED_PUBLISHED = new Set(['grafana', 'victoria-metrics', 'victorialogs']);
 const publishers = Object.entries(published).filter(([, ps]) => ps.length > 0).map(([n]) => n);
 const unexpected = publishers.filter((n) => !EXPECTED_PUBLISHED.has(n));
 record('published set', 'podman ps', unexpected.length === 0,
