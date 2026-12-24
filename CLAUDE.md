@@ -245,10 +245,15 @@ rootless podman + Quadlet. Манифесты — `deploy/podman/`, конфиг
 3. **Что мониторим.** Список целей. С 2026-12-23 стенд пробирует не только себя (вход
    halogen), но собственных метрик внешних проектов по-прежнему нет — этого мало.
    Решением владельца 2026-12-24 добавлены: логи устройств **push'ем по syslog** в
-   VictoriaLogs (сделано: `VLOGS_SYSLOG_*`, приём проверен `smoke.mjs`) и метрики
+   VictoriaLogs (сделано: `VLOGS_SYSLOG_*`, приём проверен `smoke.mjs`, и с 2026-12-24 есть
+   **живой отправитель — MikroTik владельца**: набор тем `error`/`warning`/`critical` +
+   `system,info`, путь проверен до `select/logsql/query`; тонкости RouterOS — README,
+   «Пример отправителя: MikroTik») и метрики
    MikroTik **через SNMP-коллектор в стенде** (не сделано: нужен образ `snmp-exporter` —
    реестры закрыты, тег и digest получает человек — и решение по egress-сети для
    коллектора: `EGRESS_CONTAINERS` сейчас разрешает наружу только blackbox).
+   Смотреть приехавшее пока можно только запросом: `victorialogs-datasource` в Grafana не
+   стоит, реестр плагинов закрыт — панель по логам встанет тем же кругом, что и плагин.
 4. ~~Внешние пробы~~ — закрыто решением владельца 2026-12-23: blackbox подключён второй
    сетью `probe-egress` (не-internal), `monitoring` остаётся `Internal=true`. Первая цель —
    вход halogen (`job=halogen-public`). За blackbox-пределами egress не выходит:
