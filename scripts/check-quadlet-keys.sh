@@ -26,7 +26,8 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/containers/systemd" "$tmp/out"
 
-# Уникальные ключи секции [Container] из наших манифестов.
+# Уникальные ключи секции [Container] из наших манифестов: неизвестный ключ — ошибка,
+# из-за которой генератор пропускает манифест целиком.
 mapfile -t keys < <(awk '
   /^\[Container\]/          { f = 1; next }
   /^\[/                     { f = 0 }
@@ -37,9 +38,17 @@ mapfile -t keys < <(awk '
   exit 2
 }
 
+# Ключи, которых в манифестах нет намеренно: лимиты и capabilities подаются через
+# PodmanArgs (--cap-drop=ALL --memory=… --memory-swap=0 --pids-limit=…), потому что
+# quadlet 5.4.2 не знал этих ключей [Container] и молча пропускал манифест. Хост с тех
+# пор на другой версии, и вопрос «можно ли уже ключом» решает не этот скрипт, а генератор
+# на хосте — поэтому спрашиваем его прямо. Это справка: на код возврата раздел не влияет,
+# переход на нативные ключи — решение владельца, а не правка линта.
+EXTRA_KEYS=(CapDrop MemoryLimit MemorySwapLimit PidsLimit)
+
 # Один probe-файл на ключ: значение-заглушка допустимо — нас интересует только судьба
 # имени ключа («unsupported key» — это про имя, к значению генератор до него не доходил).
-for k in "${keys[@]}"; do
+for k in "${keys[@]}" "${EXTRA_KEYS[@]}"; do
   printf '[Container]\nImage=docker.io/library/busybox:latest\n%s=dummy\n' "$k" \
     > "$tmp/containers/systemd/probe-${k}.container"
 done
@@ -61,6 +70,15 @@ for k in "${keys[@]}"; do
     bad=$((bad + 1))
   else
     printf 'ok: %s\n' "$k"
+  fi
+done
+
+printf '\nСправочно — ключи, которые мы подаём через PodmanArgs, а не ключами [Container]:\n'
+for k in "${EXTRA_KEYS[@]}"; do
+  if printf '%s\n' "$err" | grep -q "unsupported key '$k'.*probe-${k}\.container"; then
+    printf '  %s — по-прежнему неизвестен: PodmanArgs остаётся единственным способом\n' "$k"
+  else
+    printf '  %s — ИЗВЕСТЕН этому quadlet: его можно выражать ключом, обоснование PodmanArgs устарело\n' "$k"
   fi
 done
 
