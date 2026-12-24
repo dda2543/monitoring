@@ -594,29 +594,38 @@ RFC3164 с PRI, hostname и меткой времени:
 
 `snmp_exporter` читает ОДИН `--config.file`, в котором лежат и `auths:` (доступ), и
 `modules:` (что читать). Модули руками не пишут: образ носит сгенерированный `snmp.yml`,
-и только в нём имена OID'ов соответствуют схеме этой версии экспортёра. Поэтому конфиг
-секрета = встроенный файл образа + ваша community:
+и только в нём имена OID'ов соответствуют схеме этой версии экспортёра.
+
+Целиком тот файл в секрет, однако, не кладут, и это не вкусовщина: в v0.31.0 он весит
+2 111 876 байт (замер 2026-12-24), а podman-секрет ограничен 512 000 байтами —
+`podman secret create` ответит «secret data must be larger than 0 and less than 512000
+bytes». Плюс целиком он приносит `walkall` — модуль «выкачай всё дерево устройства»,
+который при живой community держать включённым незачем. Поэтому конфиг собирает
+`scripts/snmp-config.mjs`: `auths` из вашего файла + ровно перечисленные модули:
 
 ```bash
 # референс берём из images.txt, чтобы не разъезжался с пином
 IMG=$(grep -m1 '^docker.io/prom/snmp-exporter' deploy/podman/images.txt | awk '{print $1"@"$2}')
 podman pull "$IMG"
-podman run --rm --entrypoint cat "$IMG" /etc/snmp_exporter/snmp.yml > ~/snmp.yml
-grep -nE '^[a-z_0-9]+:' ~/snmp.yml | head -40    # какие модули вообще есть в этой версии
-```
+podman run --rm --entrypoint cat "$IMG" /etc/snmp_exporter/snmp.yml > /tmp/snmp-full.yml
+node scripts/snmp-config.mjs --list /tmp/snmp-full.yml | head    # какие модули тут вообще есть
 
-В полученном файле правят только `auths:` — добавляют своё имя доступа и community
-(шаблон и пояснение к `version`/`timeout` — `config/snmp/snmp-auths.example.yaml`). Имя
-доступа — то, что передаёт `scrape.yml` параметром `auth=`; меняете его — правьте и там.
-Затем:
-
-```bash
+cp config/snmp/snmp-auths.example.yaml ~/snmp-auths.yml          # и вписать свою community
+node scripts/snmp-config.mjs --in /tmp/snmp-full.yml --modules if_mib \
+     --auths ~/snmp-auths.yml --out ~/snmp.yml
 podman secret create snmp_config ~/snmp.yml
 ```
 
-Файл остаётся вне репозитория: community — credential, в публичном проекте её быть не
-должно. `install.sh` секреты Grafana создаёт сам, а этот только проверяет: нет —
-остановится и подскажет команду, а не поднимет контейнер в краш-цикл.
+`--modules` — тот самый момент, где проверяется правда, а не ожидание: если модуля в этой
+версии нет, скрипт падает со списком существующих, вместо того чтобы отдать коллектор,
+который молча вернёт пустоту. Имя доступа (`routeros`) — то, что передаёт `scrape.yml`
+параметром `auth=`; меняете его — правьте и там.
+
+Оба промежуточных файла остаются вне репозитория: community — credential, в публичном
+проекте её быть не должно (сам `config/snmp/snmp-auths.example.yaml` — трекаемый шаблон
+со значением-примером, скрипт не даст собрать секрет, не заменив его). `install.sh`
+секреты Grafana создаёт сам, а этот только проверяет: нет — остановится и подскажет
+команду, а не поднимет контейнер в краш-цикл.
 
 ### 2. Доступ на устройстве (MikroTik — настраивает владелец)
 
@@ -666,16 +675,17 @@ count({job="snmp_mikrotik"})
 Репозиторий не может это проверить офлайн (реестры закрыты, устройств из песочницы не
 видно) — подтверждается на хосте, по порядку:
 
-* сам pull пропинзованного образа на хосте: digest v0.31.0 снят из реестра 2026-12-24 и
-  записан в `images.txt`, но `install.sh` ещё не сверял его с хранилищем и архитектурой;
-* есть ли модуль `if_mib`/`mikrotik` у этой версии — grep'ом извлечённого `snmp.yml`
-  (шаг 1), а не по памяти;
+* есть ли модуль `if_mib`/`mikrotik` у этой версии — `node scripts/snmp-config.mjs --list`
+  по извлечённому файлу (шаг 1), а не по памяти;
 * схема `auths:` в v0.31 (`timeout`/`retries` на уровне доступа) — подтверждается стартом
   контейнера: на неверный ключ экспортёр не ругается молча, он его игнорирует;
-* принимает ли quadlet 5.7.0 ключ `Secret=` с `target=` — `bash scripts/check-quadlet-keys.sh`
-  и факт появления `snmp-exporter.service` (`install.sh` проверяет `LoadState` до start);
-* что именно RouterOS отдаёт по SNMP и влезает ли полный обход интерфейсов в лимит
+* что именно RouterOS отдаёт по SNMP и влезает ли обход интерфейсов в лимит
   `SNMP_EXPORTER_MEMORY_LIMIT` (по умолчанию 96m).
+
+Подтверждено на хосте 2026-12-24: образ по пину подтягивается (`pull-images.sh`,
+архитектура amd64, пин совпал), quadlet 5.7.0 ключ `Secret=` знает
+(`check-quadlet-keys.sh` → `ok: Secret`), а вот цельный `snmp.yml` в секрет не влезает —
+отсюда `snmp-config.mjs` выше.
 
 ## VictoriaLogs в Grafana
 
