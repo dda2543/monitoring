@@ -28,5 +28,17 @@ docker.io/victoriametrics/victoria-logs:v1.56.0  sha256:66f069eca6c23ac2480e4344
 docker.io/grafana/grafana:13.4.0  sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
 docker.io/prom/blackbox-exporter:v0.30.0  sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
 
-# Плагин Grafana для VictoriaLogs (ставится офлайн, см. README):
-#   victorialogs-datasource — https://github.com/VictoriaMetrics/victorialogs-datasource
+# SNMP-коллектор (решение владельца 2026-12-24, метрики роутера). Тег v0.31.0 подтверждён
+# против реестра 2026-12-24 выводом владельца (`podman search --list-tags --limit 200`;
+# без `--limit` podman отдаёт 25 строк и список обрывается). Индексный digest снят тем же
+# прогоном 2026-12-24 (архитектуры индекса: amd64 arm arm64 ppc64le riscv64 s390x).
+docker.io/prom/snmp-exporter:v0.31.0  sha256:e5f1aba929145cea2a3bad89c29959efaec0dc26fb87e3761414616a1a392c1c
+#
+# Плагин Grafana для VictoriaLogs (ставится офлайн, см. README «VictoriaLogs в Grafana»):
+#   asset:  victoriametrics-logs-datasource-v0.36.1.zip
+#   sha256: f2eb7cc22d034009448ea6a97e715391dabcbd54b146ebf110d3ba2322396bfa  (замер владельца 2026-12-24)
+#   id плагина в datasource: victoriametrics-logs-datasource (репозиторий на GitHub
+#   называется victorialogs-datasource — это разные имена, путаница была из-за них)
+# Пин по sha256 здесь обязателен: это единственный артефакт стенда, который приезжает не
+# из реестра по digest'у. Распаковывать надо с восстановлением битов (zip external_attr),
+# иначе бэкенд ляжет без +x и Grafana будет писать «Could not initialize plugin».
