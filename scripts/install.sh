@@ -66,22 +66,61 @@ AVAIL_MB=$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)
 log "память: лимиты стенда ${NEED_MB} MB из ${AVAIL_MB} MB доступных"
 
 # --- образы -------------------------------------------------------------
-# Здесь проверяется образ, который лежит в хранилище **по тегу**, и его архитектура: из
-# images.txt берётся первая колонка, `repo:tag`, digest из второй колонки сюда не доезжает.
-# Пин в `Image=` — `repo:tag@digest`, и такую ссылку podman разрешает по digest'у, так что
-# запуститься может образ другой архитектуры (проверено 2026-12-20 при переезде: inspect по
-# тегу дал amd64 про образ, который run запустил как arm64). Сверять здесь именно пин пока
-# нечем: после pull-images.sh (он тянет по тегу) и после `podman load` ссылки `repo@digest`
-# в хранилище может не быть вовсе. Соответствие пина архитектуре хоста держит pull-images.sh.
-log "Проверка образов (архитектура — по тому, что в хранилище под тегом)..."
+# Сверяем пин, а не только тег. Решает при запуске именно пин: в `Image=` он стоит как
+# `repo:tag@digest`, и podman разрешает такую ссылку по digest'у, так что inspect по тегу
+# может показать одну архитектуру, а `run` взять другую (проверено 2026-12-20 при переезде:
+# inspect по тегу дал amd64 про образ, который run запустил как arm64).
+#
+# Проверка по пину реальна, а не «на видимость» — замер на хосте 2026-12-24 (podman 5.7.0,
+# все четыре образа): после штатной доставки ссылка `repo@digest` в хранилище есть, inspect
+# по тегу и по пину даёт один и тот же Id, а испорченный digest отвергается, то есть
+# `podman image exists repo@digest` строгий и не резолвит digest-форму по имени репозитория.
+# Оговорка одна: `podman load` из tar (офлайн-поставка) digest-ссылку может не дать — тогда
+# пин сверить нечем, и это предупреждение, а не отказ.
+log "Проверка образов (сверяем пин repo@digest из images.txt)..."
 ARCH_WANT="$(uname -m)"; case "$ARCH_WANT" in x86_64) ARCH_WANT=amd64 ;; aarch64) ARCH_WANT=arm64 ;; esac
-while read -r img; do
+while read -r img digest; do
   [ -n "$img" ] || continue
+  # Строка без второй колонки: digest мог быть приписан прямо к имени через «@».
+  if [ -z "$digest" ] && [ "${img#*@}" != "$img" ]; then digest="${img#*@}"; img="${img%@*}"; fi
   podman image exists "$img" 2>/dev/null || die "нет образа $img — выполните scripts/pull-images.sh или scripts/pull-images.sh --offline"
-  img_arch="$(podman image inspect --format '{{.Architecture}}' "$img" 2>/dev/null || echo unknown)"
-  [ "$img_arch" = "$ARCH_WANT" ] || warn "образ $img имеет архитектуру $img_arch, а хост — $ARCH_WANT"
-  log "  есть: $img ($img_arch)"
-done < <(grep -vE '^[[:space:]]*(#|$)' "$IMAGES_FILE" | awk '{print $1}')
+  # Тег отделяем только если «:» стоит правее последнего «/»: левее — это порт реестра.
+  repo="$img"; case "${img##*/}" in *:*) repo="${img%:*}" ;; esac
+
+  pin_ref="${repo}@${digest}"
+  pin_checked=1
+  if [ -z "$digest" ]; then
+    pin_checked=0; warn "для $img в images.txt нет digest'а — пин не сверен"
+  elif ! podman image exists "$pin_ref" 2>/dev/null; then
+    pin_checked=0
+    warn "образа по пину $pin_ref в хранилище нет — пин не сверен (так ведёт себя офлайн-load); при старте юнита podman потянет digest из реестра, а без сети юнит не поднимется"
+  fi
+
+  # Архитектуру сверяем под пин, если он нашёлся: под тегом это только подсказка, потому что
+  # запуск всё равно идёт по digest'у.
+  ref="$img"; [ "$pin_checked" = 1 ] && ref="$pin_ref"
+  img_arch="$(podman image inspect --format '{{.Architecture}}' "$ref" 2>/dev/null | head -1)"
+  if [ "$img_arch" != "$ARCH_WANT" ]; then
+    if [ -z "$img_arch" ] || [ "$img_arch" = "unknown" ]; then
+      warn "архитектуру образа $ref определить не удалось (хост — $ARCH_WANT)"
+    elif [ "$pin_checked" = 1 ]; then
+      die "образ под пином $pin_ref — архитектуры $img_arch, а хост — $ARCH_WANT: на старте юнита будет «Exec format error» (авария 2026-12-20). Обновите digest в images.txt и в Image= манифестов: scripts/pull-images.sh"
+    else
+      warn "образ $img имеет архитектуру $img_arch, а хост — $ARCH_WANT"
+    fi
+  fi
+
+  if [ "$pin_checked" = 1 ]; then
+    id_pin="$(podman image inspect --format '{{.Id}}' "$pin_ref" 2>/dev/null | head -1)"
+    id_tag="$(podman image inspect --format '{{.Id}}' "$img" 2>/dev/null | head -1)"
+    if [ -n "$id_pin" ] && [ "$id_pin" != "$id_tag" ]; then
+      warn "images.txt устарел: под тегом $img образ ${id_tag:0:19}…, а под пином ${id_pin:0:19}…; запустится образ по пину"
+    fi
+    log "  есть: $img @ ${digest:0:19}… ($img_arch)"
+  else
+    log "  есть: $img ($img_arch, пин не сверен)"
+  fi
+done < <(grep -vE '^[[:space:]]*(#|$)' "$IMAGES_FILE")
 
 # --- проверка конфига blackbox -------------------------------------------
 # blackbox читает blackbox.yml строгим YAML: опечатка в имени ключа для него фатальна —
