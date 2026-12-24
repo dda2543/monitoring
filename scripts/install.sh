@@ -200,6 +200,11 @@ if [ -n "${VM_WRITE_ADDR:-}" ]; then
 else
   log "  VictoriaMetrics: порт приёма не опубликован (VM_WRITE_ADDR пуст)"
 fi
+if [ -n "${VLOGS_QUERY_ADDR:-}" ]; then
+  log "  VictoriaLogs (запрос логов, select/…): ${VLOGS_QUERY_ADDR}:${VLOGS_QUERY_PORT} — без аутентификации, см. README «Запрос логов»"
+else
+  log "  VictoriaLogs: порт запросов не опубликован (VLOGS_QUERY_ADDR пуст)"
+fi
 log "  проверка:   bash scripts/status.sh && node scripts/smoke.mjs"
 log "  логи:       journalctl --user -u grafana.service -f"
 log "  пережить logout: loginctl enable-linger $(id -un)"

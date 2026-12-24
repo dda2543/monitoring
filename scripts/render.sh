@@ -25,6 +25,8 @@ SUBST=( -e "s|@REPO_DIR@|$REPO_DIR|g"
         -e "s|@GRAFANA_HOST_PORT@|${GRAFANA_HOST_PORT:?host.env: нет GRAFANA_HOST_PORT}|g"
         -e "s|@VM_WRITE_ADDR@|${VM_WRITE_ADDR:-}|g"
         -e "s|@VM_WRITE_PORT@|${VM_WRITE_PORT:?host.env: нет VM_WRITE_PORT}|g"
+        -e "s|@VLOGS_QUERY_ADDR@|${VLOGS_QUERY_ADDR:-}|g"
+        -e "s|@VLOGS_QUERY_PORT@|${VLOGS_QUERY_PORT:?host.env: нет VLOGS_QUERY_PORT}|g"
         -e "s|@MONITORING_SUBNET@|${MONITORING_SUBNET:?host.env: нет MONITORING_SUBNET}|g"
         -e "s|@MONITORING_GATEWAY@|${MONITORING_GATEWAY:?host.env: нет MONITORING_GATEWAY}|g"
         -e "s|@PROBE_EGRESS_SUBNET@|${PROBE_EGRESS_SUBNET:?host.env: нет PROBE_EGRESS_SUBNET}|g"
@@ -36,11 +38,16 @@ SUBST=( -e "s|@REPO_DIR@|$REPO_DIR|g"
         -e "s|@VM_RETENTION@|${VM_RETENTION:?host.env: нет VM_RETENTION}|g"
         -e "s|@VLOGS_RETENTION@|${VLOGS_RETENTION:?host.env: нет VLOGS_RETENTION}|g" )
 
-# Пустой VM_WRITE_ADDR = порт VM не публикуем (запись только изнутри сети). Убираем
-# строку PublishPort целиком, иначе sed оставил бы невалидное «PublishPort=:8428:8428».
-if [ -z "${VM_WRITE_ADDR:-}" ]; then
-  SUBST=( -e "/^PublishPort=@VM_WRITE_ADDR@/d" "${SUBST[@]}" )
-fi
+# Пустой адрес публикации = порт не публикуем вовсе (доступ только изнутри сети стенда).
+# Строку PublishPort убираем целиком, иначе sed оставил бы невалидное «PublishPort=:8428:8428».
+# Правило общее для двух портов: VM_WRITE_ADDR (приём метрик) и VLOGS_QUERY_ADDR (запрос
+# логов) — оба публикуются одинаково и одинаково «гасятся» пустым значением.
+# Косвенная подстановка ${!name} намеренная: правило не должно разъезжаться при новом порту.
+for name in VM_WRITE_ADDR VLOGS_QUERY_ADDR; do
+  if [ -z "${!name:-}" ]; then
+    SUBST=( -e "/^PublishPort=@${name}@/d" "${SUBST[@]}" )
+  fi
+done
 
 # Каталог данных вместо named volumes — для хостов, где корень на флеш-носителе.
 if [ -n "${MONITORING_DATA_DIR:-}" ]; then
@@ -60,4 +67,10 @@ if grep -lE '@[A-Z0-9_]+@' "$OUT"/*.network "$OUT"/*.container >/dev/null 2>&1; 
   exit 1
 fi
 
-echo "рендер в $OUT готов; данные: ${MONITORING_DATA_DIR:-named volumes}; Grafana: ${GRAFANA_BIND_ADDR}:${GRAFANA_HOST_PORT}"
+# Как порты увидит хост: «не публикуется» = строка PublishPort удалена из рендера.
+published() { [ -n "$1" ] && printf '%s:%s' "$1" "$2" || printf 'не публикуется'; }
+
+echo "рендер в $OUT готов; данные: ${MONITORING_DATA_DIR:-named volumes}"
+echo "  Grafana: ${GRAFANA_BIND_ADDR}:${GRAFANA_HOST_PORT}"
+echo "  приём метрик (VM):   $(published "${VM_WRITE_ADDR:-}" "$VM_WRITE_PORT")"
+echo "  запрос логов (VL):   $(published "${VLOGS_QUERY_ADDR:-}" "$VLOGS_QUERY_PORT")"

@@ -1,5 +1,6 @@
 # VictoriaLogs — хранение логов.
-# Профиль идентичен VM: без capabilities, read-only rootfs, без сети наружу.
+# Профиль идентичен VM: без capabilities, read-only rootfs, без выхода наружу
+# (сеть monitoring — Internal=true); наружу смотрит только опубликованный порт запросов.
 
 [Unit]
 Description=monitoring: VictoriaLogs
@@ -12,6 +13,16 @@ Network=monitoring.network
 AutoUpdate=disabled
 
 Volume=vlogs-data:/storage
+
+# Запрос логов извне: публикуем порт VL (LogsQL-запросы, select/*). Адрес и порт — из
+# deploy/host.env (VLOGS_QUERY_ADDR по умолчанию 0.0.0.0 — решение владельца 2026-12-24,
+# по образцу порта VM, сервер в LAN). ВНИМАНИЕ: как и порт VM, этот слушатель отдаёт ВЕСЬ
+# HTTP API VictoriaLogs без аутентификации: не только запросы (`select/…`), но и запись
+# (`insert/…`) и админ-API удаления (`delete`). Кто достал до порта — тот читает, пишет и
+# удаляет логи. Поднять безопасность: сузить VLOGS_QUERY_ADDR до адреса подсети потребителей
+# и закрыть ingress-guard.nft, либо TLS/прокси «только GET/POST select/…». См. README,
+# «Запрос логов».
+PublishPort=@VLOGS_QUERY_ADDR@:@VLOGS_QUERY_PORT@:9428
 
 Exec=\
   --storageDataPath=/storage \

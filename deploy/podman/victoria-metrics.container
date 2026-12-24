@@ -1,5 +1,6 @@
 # VictoriaMetrics (single-node) — хранение метрик.
-# Профиль: без capabilities, read-only rootfs, без сети наружу, порт только внутри сети.
+# Профиль: без capabilities, read-only rootfs, без выхода наружу (сеть Internal=true);
+# наружу смотрит только опубликованный порт приёма метрик — см. PublishPort ниже.
 
 [Unit]
 Description=monitoring: VictoriaMetrics

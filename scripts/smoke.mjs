@@ -4,8 +4,9 @@
 // Сеть monitoring — Internal=true: маршрута с хоста на IP контейнеров нет, так и задумано
 // (изоляция, см. README). Поэтому health VM/VL/blackbox пробуются ИЗНУТРИ сети — через
 // `podman exec grafana wget`: grafana — единственный образ стенда с wget внутри (alpine),
-// остальные — scratch. Наружу (на адрес из host.env) опубликованы Grafana (дашборд) и
-// порт приёма метрик VM; их smoke проверяет напрямую по факту публикации из `podman ps`.
+// остальные — scratch. Наружу (на адрес из host.env) опубликованы Grafana (дашборд), порт
+// приёма метрик VM и порт запросов логов VL; их smoke проверяет напрямую по факту публикации
+// из `podman ps`.
 //
 // Запуск на хосте со стендом: node scripts/smoke.mjs
 // Требуется: podman в PATH, node >= 18.
@@ -135,6 +136,25 @@ if (!vm) {
     record('vm write', `${vm.url}/api/v1/import/prometheus`, r.status === 204, r.status === 204 ? 'HTTP 204 (запись принята)' : `HTTP ${r.status}`);
   } catch (e) {
     record('vm write', `${vm.url}/api/v1/import/prometheus`, false, firstLine(e));
+  }
+}
+
+// Запрос логов из VL (порт опубликован на адрес из VLOGS_QUERY_ADDR — тот же механизм,
+// что у порта VM). Проверяем /health С ХОСТА: это про саму публикацию (есть ли маршрут
+// хост → контейнер и слушает ли VL на внешнем интерфейсе), а не про живость VL — то же
+// самое изнутри сети уже покрыто CHECKS.
+// Путь LogsQL-запроса (select/logsql/query) намеренно не проверяем: он не сверен с живой
+// сборкой (README, «Что пока не подтверждено»), а 404 от него выглядел бы как сломанный
+// порт. Проверить его руками: curl -s 'http://127.0.0.1:<VLOGS_QUERY_PORT>/select/logsql/query?query=*'
+const vl = publishedBase(published, 'victorialogs', 9428);
+if (!vl) {
+  record('vlogs query', 'victorialogs:9428', false, 'порт VL не опубликован (VLOGS_QUERY_ADDR пуст?)');
+} else {
+  try {
+    const res = await fetch(`${vl.url}/health`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    record('vlogs query', `${vl.url}/health`, res.ok, `HTTP ${res.status} (bind ${vl.bind})`);
+  } catch (e) {
+    record('vlogs query', `${vl.url}/health`, false, firstLine(e));
   }
 }
 

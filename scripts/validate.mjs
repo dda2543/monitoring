@@ -35,6 +35,7 @@ for (const name of ['allowed-targets.txt', 'allowed-targets.local.txt']) {
 // Неизвестный плейсхолдер = опечатка, и в установленный юнит уедет литерал «@FOO@».
 const PLACEHOLDERS = new Set([
   'REPO_DIR', 'GRAFANA_BIND_ADDR', 'GRAFANA_HOST_PORT', 'VM_WRITE_ADDR', 'VM_WRITE_PORT',
+  'VLOGS_QUERY_ADDR', 'VLOGS_QUERY_PORT',
   'MONITORING_SUBNET', 'MONITORING_GATEWAY', 'PROBE_EGRESS_SUBNET', 'PROBE_EGRESS_GATEWAY',
   'VM_MEMORY_LIMIT', 'VLOGS_MEMORY_LIMIT', 'GRAFANA_MEMORY_LIMIT', 'BLACKBOX_MEMORY_LIMIT',
   'VM_RETENTION', 'VLOGS_RETENTION',
@@ -45,9 +46,11 @@ const PLACEHOLDERS = new Set([
 // изоляция стенда — главная мера (§11), здесь точечно снята ровно для blackbox.
 const EGRESS_NETWORKS = new Set(['probe-egress.network']);
 const EGRESS_CONTAINERS = new Set(['blackbox']);
-// Плейсхолдеры, которым разрешено пустое значение в host.env: пустой VM_WRITE_ADDR —
-// штатный способ «не публиковать порт VM» (render.sh убирает строку PublishPort целиком).
-const OPTIONAL_PLACEHOLDERS = new Set(['VM_WRITE_ADDR']);
+// Плейсхолдеры, которым разрешено пустое значение в host.env: пустой адрес публикации —
+// штатный способ «не публиковать порт» (render.sh убирает строку PublishPort целиком).
+// Пустой VM_WRITE_ADDR = приём метрик только изнутри сети, пустой VLOGS_QUERY_ADDR = то же
+// для запросов логов.
+const OPTIONAL_PLACEHOLDERS = new Set(['VM_WRITE_ADDR', 'VLOGS_QUERY_ADDR']);
 // Capabilities, которые вообще допускаются. Пусто = стенд работает без них.
 const ALLOWED_CAPS = new Set(['net_raw']);
 const NAMED_VOLUMES = new Set(['vm-data', 'vlogs-data', 'grafana-data']);
@@ -350,7 +353,9 @@ for (const file of quadletFiles) {
     // Значение из плейсхолдера — решение владельца. 0.0.0.0 допустим по явному решению
     // (сервер в LAN), но помечаем: это доступ со всей локальной сети, а не loopback.
     if (isPlaceholder && resolve(bind) === '0.0.0.0') {
-      warn(short, `PublishPort=${pub}: адрес из host.env = 0.0.0.0 — опубликовано на всю LAN, не только loopback (решение владельца 2026-12-13, см. §11)`);
+      // Дату решения не указываем: у дашборда это 2026-12-13, у порта логов — 2026-12-24,
+      // а сообщение общее для всех опубликованных портов.
+      warn(short, `PublishPort=${pub}: адрес из host.env = 0.0.0.0 — опубликовано на всю LAN, не только loopback (решение владельца, см. §11)`);
     }
     const port = pub.split(':')[1];
     if (publishedPorts.has(port)) err(short, `порт ${port} уже опубликован в ${publishedPorts.get(port)}`);
