@@ -206,7 +206,7 @@ rootless podman + Quadlet. Манифесты — `deploy/podman/`, конфиг
 | digest **образа конкретной архитектуры** в `Image=` | пин обязан быть по манифесту-индексу (multiarch index): `tag@digest` разрешается в образ той архитектуры, где запускают, а digest arm64-образа на x86_64 даёт `Exec format error` (проверено 2026-12-20 при переезде). `podman inspect --format '{{.Digest}}'` даёт digest образа, для пина не годится — индексный берётся из заголовка `Docker-Content-Digest`, см. шапку `deploy/podman/images.txt` |
 | секреты в `Environment=` | только `Secret=` + `…__FILE=` |
 | литерал конкретного хоста (устройство, hostname, IP, `/home/…`) | только `@ПЛЕЙСХОЛДЕР@` + ключ в `deploy/host.env` |
-| `CapDrop`/`MemoryLimit`/`MemorySwapLimit`/`PidsLimit` ключами `[Container]` | quadlet 5.4.2 их не знает и молча пропускает манифест (проверено на хосте); только `PodmanArgs` — `--cap-drop=ALL --memory=… --memory-swap=0 --pids-limit=…`. Замер сделан под 5.4.2: аудит `check-quadlet-keys.sh` прогоняет эти четыре имени и через генератор текущей версии (раздел «Справочно»), но переход с `PodmanArgs` на ключи — решение владельца, а не следствие аудита |
+| `CapDrop`/`MemoryLimit`/`MemorySwapLimit`/`PidsLimit` ключами `[Container]` | quadlet 5.4.2 не знает ни одного и молча пропускает манифест. Аудит на хосте 2026-12-24 (podman 5.7.0): `CapDrop`, `MemoryLimit`, `MemorySwapLimit` — по-прежнему неизвестны, `PidsLimit` **уже известен**. Держим `PodmanArgs` (`--cap-drop=ALL --memory=… --memory-swap=0 --pids-limit=…`) единым механизмом: он работает и на 5.4.2, и на 5.7.0, а переход одного лимита на ключ — решение владельца, не следствие аудита |
 | правка манифеста без `node scripts/validate.mjs` | линт — единственная проверка, доступная здесь |
 
 Ещё три правила:
