@@ -27,6 +27,9 @@ SUBST=( -e "s|@REPO_DIR@|$REPO_DIR|g"
         -e "s|@VM_WRITE_PORT@|${VM_WRITE_PORT:?host.env: нет VM_WRITE_PORT}|g"
         -e "s|@VLOGS_QUERY_ADDR@|${VLOGS_QUERY_ADDR:-}|g"
         -e "s|@VLOGS_QUERY_PORT@|${VLOGS_QUERY_PORT:?host.env: нет VLOGS_QUERY_PORT}|g"
+        -e "s|@VLOGS_SYSLOG_ADDR@|${VLOGS_SYSLOG_ADDR:-}|g"
+        -e "s|@VLOGS_SYSLOG_PORT@|${VLOGS_SYSLOG_PORT:?host.env: нет VLOGS_SYSLOG_PORT}|g"
+        -e "s|@VLOGS_SYSLOG_TZ@|${VLOGS_SYSLOG_TZ:-}|g"
         -e "s|@MONITORING_SUBNET@|${MONITORING_SUBNET:?host.env: нет MONITORING_SUBNET}|g"
         -e "s|@MONITORING_GATEWAY@|${MONITORING_GATEWAY:?host.env: нет MONITORING_GATEWAY}|g"
         -e "s|@PROBE_EGRESS_SUBNET@|${PROBE_EGRESS_SUBNET:?host.env: нет PROBE_EGRESS_SUBNET}|g"
@@ -43,11 +46,18 @@ SUBST=( -e "s|@REPO_DIR@|$REPO_DIR|g"
 # Правило общее для двух портов: VM_WRITE_ADDR (приём метрик) и VLOGS_QUERY_ADDR (запрос
 # логов) — оба публикуются одинаково и одинаково «гасятся» пустым значением.
 # Косвенная подстановка ${!name} намеренная: правило не должно разъезжаться при новом порту.
-for name in VM_WRITE_ADDR VLOGS_QUERY_ADDR; do
+for name in VM_WRITE_ADDR VLOGS_QUERY_ADDR VLOGS_SYSLOG_ADDR; do
   if [ -z "${!name:-}" ]; then
     SUBST=( -e "/^PublishPort=@${name}@/d" "${SUBST[@]}" )
   fi
 done
+
+# Пустой VLOGS_SYSLOG_TZ = флаг не передаём вовсе (VL разбирает RFC3164 в локальной
+# таймзоне контейнера). Строку убираем целиком, вместе с продолжением «\», иначе в Exec
+# осталась бы строка «--syslog.timezone= \» с пустым значением.
+if [ -z "${VLOGS_SYSLOG_TZ:-}" ]; then
+  SUBST=( -e "/--syslog\.timezone=@VLOGS_SYSLOG_TZ@/d" "${SUBST[@]}" )
+fi
 
 # Каталог данных вместо named volumes — для хостов, где корень на флеш-носителе.
 if [ -n "${MONITORING_DATA_DIR:-}" ]; then
@@ -74,3 +84,4 @@ echo "рендер в $OUT готов; данные: ${MONITORING_DATA_DIR:-name
 echo "  Grafana: ${GRAFANA_BIND_ADDR}:${GRAFANA_HOST_PORT}"
 echo "  приём метрик (VM):   $(published "${VM_WRITE_ADDR:-}" "$VM_WRITE_PORT")"
 echo "  запрос логов (VL):   $(published "${VLOGS_QUERY_ADDR:-}" "$VLOGS_QUERY_PORT")"
+echo "  syslog-приём (VL):   $(published "${VLOGS_SYSLOG_ADDR:-}" "$VLOGS_SYSLOG_PORT")$( [ -n "${VLOGS_SYSLOG_TZ:-}" ] && echo "; tz ${VLOGS_SYSLOG_TZ}" )"

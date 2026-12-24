@@ -12,6 +12,7 @@
 // Требуется: podman в PATH, node >= 18.
 
 import { execFileSync } from 'node:child_process';
+import dgram from 'node:dgram';
 
 const FETCH_TIMEOUT_MS = 10000; // первый старт Grafana на флеш-носителе бывает медленным
 const WGET_TIMEOUT_S = 5;
@@ -46,6 +47,30 @@ const record = (name, target, ok, detail) => {
 const firstLine = (e) =>
   String(e?.stderr || e?.message || e || '').trim().split('\n')[0] || 'нет сообщения';
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// UDP-отправка одного датаграммы (syslog по udp).
+function sendUdp(host, port, buf) {
+  return new Promise((resolve, reject) => {
+    const sock = dgram.createSocket('udp4');
+    const done = (err) => { sock.close(); err ? reject(err) : resolve(); };
+    sock.once('error', (e) => done(e));
+    sock.send(buf, port, host, (err) => done(err));
+  });
+}
+
+// RFC3164: «<PRI>Месяц День Время Хост Тег: текст». Года и часового пояса в формате нет —
+// их VictoriaLogs разбирает в таймзоне из VLOGS_SYSLOG_TZ (в таймзоне контейнера, если
+// флаг не задан), поэтому время здесь ставится UTC и пустой VLOGS_SYSLOG_TZ ему соответствует.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function rfc3164(text) {
+  const d = new Date();
+  const p2 = (n) => String(n).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, ' '); // RFC3164 дополняет день пробелом
+  return `<14>${MONTHS[d.getUTCMonth()]} ${day} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}:` +
+    `${p2(d.getUTCSeconds())} smoke-host smoke[${process.pid}]: ${text}\n`;
+}
+
 // Проба изнутри сети через контейнер grafana. busybox wget: -q глушит прогресс,
 // а на HTTP >= 400 выходит с ненулевым кодом — значит удачный возврат это 2xx/3xx.
 const probeInside = (url) =>
@@ -66,20 +91,25 @@ function parsePublished() {
     const name = line.slice(0, sp);
     const pubs = [];
     for (const tok of line.slice(sp + 1).split(/[\s,]+/).filter(Boolean)) {
-      const m = tok.match(/^(.+?):(\d+)->(\d+)\/(?:tcp|udp)$/);
-      if (m) pubs.push({ bind: m[1], hostPort: +m[2], containerPort: +m[3] });
+      const m = tok.match(/^(.+?):(\d+)->(\d+)\/(tcp|udp)$/);
+      // proto нужен отдельно: у VL один и тот же контейнерный порт 6514 опубликован и в udp,
+      // и в tcp, а проба syslog стучится именно в udp-строку.
+      if (m) pubs.push({ bind: m[1], hostPort: +m[2], containerPort: +m[3], proto: m[4] });
     }
     map[name] = pubs;
   }
   return map;
 }
-// Базовый URL до опубликованного сервиса: 0.0.0.0/[::] пробуем через 127.0.0.1 (с хоста
-// доступно в любом случае), конкретный адрес — напрямую.
-function publishedBase(map, name, containerPort) {
-  const p = (map[name] || []).find((x) => x.containerPort === containerPort);
+// Базовый адрес до публикации: 0.0.0.0/[::] пробуем через 127.0.0.1 (с хоста доступно в
+// любом случае), конкретный адрес — напрямую.
+const bindHost = (bind) =>
+  (/^(0\.0\.0\.0|\[?::\]?)$/.test(bind) ? '127.0.0.1' : bind.replace(/^\[|\]$/g, ''));
+
+function publishedBase(map, name, containerPort, proto = 'tcp') {
+  const p = (map[name] || []).find((x) => x.containerPort === containerPort && x.proto === proto);
   if (!p) return null;
-  const host = /^(0\.0\.0\.0|\[?::\]?)$/.test(p.bind) ? '127.0.0.1' : p.bind.replace(/^\[|\]$/g, '');
-  return { url: `http://${host}:${p.hostPort}`, bind: p.bind, hostPort: p.hostPort };
+  const host = bindHost(p.bind);
+  return { url: `http://${host}:${p.hostPort}`, bind: p.bind, hostPort: p.hostPort, host };
 }
 
 for (const c of CHECKS) {
@@ -163,6 +193,36 @@ if (!vl) {
       res.status === 400 ? 'HTTP 400 (эндпоинт на месте, пустой запрос отвергнут)' : `HTTP ${res.status} (ожидаем 400 на пустом запросе)`);
   } catch (e) {
     record('vlogs query', `${vl.url}/select/logsql/query`, false, firstLine(e));
+  }
+}
+
+// Приём syslog в VL — сквозная проверка, а не «порт отвечает»: отправляем RFC3164-сообщение
+// на опубликованный udp-порт и читаем его обратно тем же select/logsql/query, которым
+// проверили эндпоинт выше. Доказывает всю цепочку: публикация порта → разбор syslog →
+// индексация → выдача по запросу. В базе от каждого прогона остаётся одна строка-сентинел
+// (у логов ретеншен VLOGS_RETENTION), это осознанно — как sentinel-метрика в VM.
+const syslogPub = publishedBase(published, 'victorialogs', 6514, 'udp');
+if (!syslogPub) {
+  record('vlogs syslog', 'victorialogs:6514/udp', false, 'syslog-порт не опубликован (VLOGS_SYSLOG_ADDR пуст?)');
+} else if (!vl) {
+  record('vlogs syslog', 'victorialogs:6514/udp', false, 'нечем прочитать результат: порт запросов VL не опубликован');
+} else {
+  const token = `smoke-${Date.now()}`;
+  try {
+    await sendUdp(syslogPub.host, syslogPub.hostPort, Buffer.from(rfc3164(token)));
+    let readBack = '';
+    for (let attempt = 0; attempt < 5 && !readBack.includes(token); attempt++) {
+      await sleep(1000); // VL индексирует быстро, но не мгновенно
+      const res = await fetch(`${vl.url}/select/logsql/query?query=${encodeURIComponent(token)}`,
+        { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      readBack = res.ok ? await res.text() : `HTTP ${res.status}`;
+    }
+    const ok = readBack.includes(token);
+    record('vlogs syslog', `${syslogPub.bind}:${syslogPub.hostPort}/udp → select`, ok,
+      ok ? `${token} дошёл и прочитан из базы`
+         : `${token} не вернулся из запроса (${readBack.slice(0, 60) || 'пусто'})`);
+  } catch (e) {
+    record('vlogs syslog', `${syslogPub.bind}:${syslogPub.hostPort}/udp`, false, firstLine(e));
   }
 }
 

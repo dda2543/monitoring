@@ -36,6 +36,7 @@ for (const name of ['allowed-targets.txt', 'allowed-targets.local.txt']) {
 const PLACEHOLDERS = new Set([
   'REPO_DIR', 'GRAFANA_BIND_ADDR', 'GRAFANA_HOST_PORT', 'VM_WRITE_ADDR', 'VM_WRITE_PORT',
   'VLOGS_QUERY_ADDR', 'VLOGS_QUERY_PORT',
+  'VLOGS_SYSLOG_ADDR', 'VLOGS_SYSLOG_PORT', 'VLOGS_SYSLOG_TZ',
   'MONITORING_SUBNET', 'MONITORING_GATEWAY', 'PROBE_EGRESS_SUBNET', 'PROBE_EGRESS_GATEWAY',
   'VM_MEMORY_LIMIT', 'VLOGS_MEMORY_LIMIT', 'GRAFANA_MEMORY_LIMIT', 'BLACKBOX_MEMORY_LIMIT',
   'VM_RETENTION', 'VLOGS_RETENTION',
@@ -49,8 +50,12 @@ const EGRESS_CONTAINERS = new Set(['blackbox']);
 // Плейсхолдеры, которым разрешено пустое значение в host.env: пустой адрес публикации —
 // штатный способ «не публиковать порт» (render.sh убирает строку PublishPort целиком).
 // Пустой VM_WRITE_ADDR = приём метрик только изнутри сети, пустой VLOGS_QUERY_ADDR = то же
-// для запросов логов.
-const OPTIONAL_PLACEHOLDERS = new Set(['VM_WRITE_ADDR', 'VLOGS_QUERY_ADDR']);
+// для запросов логов, пустой VLOGS_SYSLOG_ADDR = syslog не слушаем.
+// VLOGS_SYSLOG_TZ пустой — не «не опубликовано», а «флаг не передаём»: VL разбирает
+// RFC3164 в таймзоне контейнера; строка с флагом в рендере тоже исчезает.
+const OPTIONAL_PLACEHOLDERS = new Set([
+  'VM_WRITE_ADDR', 'VLOGS_QUERY_ADDR', 'VLOGS_SYSLOG_ADDR', 'VLOGS_SYSLOG_TZ',
+]);
 // Capabilities, которые вообще допускаются. Пусто = стенд работает без них.
 const ALLOWED_CAPS = new Set(['net_raw']);
 const NAMED_VOLUMES = new Set(['vm-data', 'vlogs-data', 'grafana-data']);
@@ -357,9 +362,14 @@ for (const file of quadletFiles) {
       // а сообщение общее для всех опубликованных портов.
       warn(short, `PublishPort=${pub}: адрес из host.env = 0.0.0.0 — опубликовано на всю LAN, не только loopback (решение владельца, см. §11)`);
     }
-    const port = pub.split(':')[1];
-    if (publishedPorts.has(port)) err(short, `порт ${port} уже опубликован в ${publishedPorts.get(port)}`);
-    else publishedPorts.set(port, short);
+    // Ключ — порт И протокол: syslog у VL опубликован udp и tcp на одном порту, и без
+    // протокола вторая строка выглядела бы конфликтом с первой.
+    const parts = pub.split(':');
+    const container = parts[parts.length - 1];
+    const proto = container.includes('/') ? container.split('/')[1] : 'tcp';
+    const portKey = `${parts.length > 2 ? parts[1] : container}/${proto}`;
+    if (publishedPorts.has(portKey)) err(short, `порт ${portKey} уже опубликован в ${publishedPorts.get(portKey)}`);
+    else publishedPorts.set(portKey, short);
   }
 
   // 5. монтирования

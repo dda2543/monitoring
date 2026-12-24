@@ -24,10 +24,24 @@ Volume=vlogs-data:/storage
 # «Запрос логов».
 PublishPort=@VLOGS_QUERY_ADDR@:@VLOGS_QUERY_PORT@:9428
 
+# Приём логов по syslog (решение владельца 2026-12-24: логи устройств — push, а не pull:
+# egress стенду ради этого не нужен). Флаги сверены с `victoria-logs-prod -help` на хосте
+# 2026-12-24: `-syslog.listenAddr.udp`/`.tcp`, `-syslog.useRemoteIP.*` (пишет remote_ip —
+# по нему видно, кто реально шлёт), `-syslog.timezone`.
+# Риск тот же, что у порта запросов: аутентификации в syslog нет, и любой в локальной сети
+# может насливать в базу мусора. Сужается VLOGS_SYSLOG_ADDR и ingress-guard.nft.
+PublishPort=@VLOGS_SYSLOG_ADDR@:@VLOGS_SYSLOG_PORT@:6514/udp
+PublishPort=@VLOGS_SYSLOG_ADDR@:@VLOGS_SYSLOG_PORT@:6514/tcp
+
 Exec=\
   --storageDataPath=/storage \
   --retentionPeriod=@VLOGS_RETENTION@ \
   --httpListenAddr=:9428 \
+  --syslog.listenAddr.udp=:6514 \
+  --syslog.listenAddr.tcp=:6514 \
+  --syslog.useRemoteIP.udp=true \
+  --syslog.useRemoteIP.tcp=true \
+  --syslog.timezone=@VLOGS_SYSLOG_TZ@ \
   --search.maxQueryDuration=30s \
   --loggerFormat=json
 
