@@ -11,10 +11,21 @@ set -uo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 QUADLET_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd"
 CONTAINERS=(victoria-metrics victorialogs grafana blackbox)
+# Имена юнитов — по ИМЕНАМ ФАЙЛОВ манифестов, а не по ContainerName=:
+# victoria-logs.container → victoria-logs.service, хотя контейнер внутри — victorialogs.
+# Раньше здесь стоял неопределённый UNITS, и цикл по нему в bash 5.2 не падал под set -u,
+# а молча не выполнялся — раздел «systemd --user» пустовал (замечено 2026-12-24).
+UNITS=()
+for f in "$REPO_DIR"/deploy/podman/*.container; do
+  UNITS+=("$(basename "$f" .container)")
+done
 
 echo "=== systemd --user ==="
+if [ "${#UNITS[@]}" -eq 0 ]; then
+  echo "  манифесты не найдены в $REPO_DIR/deploy/podman — из чего брать имена юнитов?"
+fi
 for u in "${UNITS[@]}"; do
-  printf '  %-20s %s\n' "$u" "$(systemctl --user is-active "$u" 2>&1)"
+  printf '  %-24s %s\n' "$u.service" "$(systemctl --user is-active "$u.service" 2>&1)"
 done
 
 echo "=== контейнеры в сети monitoring ==="
@@ -32,8 +43,34 @@ done
 
 echo "=== опубликованные порты (Grafana, приём метрик VM, запрос логов VL; адреса — из host.env) ==="
 # {{.Ports}} показывает и EXPOSE образа («8428/tcp» без стрелки) — это не публикация.
-# Фактическая привязка к хосту узнаётся по «->».
-podman ps --filter network=monitoring --format '{{.Names}} {{.Ports}}' 2>&1 | grep -- '->' || echo "  (наружу не опубликовано ничего)"
+# Фактическая привязка к хосту узнаётся по «->». Снимок один: им же печатаем факт, им же
+# сравниваем с установленными юнитами ниже — иначе две разные выборки podman могли бы
+# разойтись между собой, и «ВНИМАНИЕ» стало бы про выборку, а не про контейнер.
+have_ps=0
+if published="$(podman ps --filter network=monitoring --format '{{.Names}} {{.Ports}}' 2>&1)"; then
+  have_ps=1
+fi
+printf '%s\n' "$published" | grep -- '->' || echo "  (наружу не опубликовано ничего)"
+
+# Юнит новее контейнера: рендер уже содержит PublishPort, а запущенный контейнер — нет
+# (`install.sh` делает start, а не restart, новый порт появляется только после рестарта
+# юнита). Раздел «расхождение репозитория и установленных юнитов» этого не видит — там
+# репозиторий с рендером совпадает, а разошёлся рендер с фактом. Замечено 2026-12-24
+# на порту VL: статус молчал, а 9428 был не опубликован.
+if [ "$have_ps" -eq 1 ]; then
+  for unit_file in "$QUADLET_DIR"/*.container; do
+    [ -f "$unit_file" ] || continue
+    cname="$(sed -n 's/^ContainerName=//p' "$unit_file" | head -n 1)"
+    [ -n "$cname" ] || continue
+    for pub in $(grep '^PublishPort=' "$unit_file" | sed 's/^PublishPort=//'); do
+      cport="${pub##*:}"; cport="${cport%%/*}"
+      if ! printf '%s\n' "$published" | grep -q "^${cname} .*->${cport}/"; then
+        echo "  ВНИМАНИЕ ${cname}: установленный юнит публикует :${cport}, запущенный контейнер — нет."
+        echo "           лечение: systemctl --user restart $(basename "$unit_file" .container).service"
+      fi
+    done
+  done
+fi
 
 echo "=== ретеншен так, как его реально запустили ==="
 # Аргументы запущенного контейнера, а не flags API: grep по «"retentionPeriod":» в
