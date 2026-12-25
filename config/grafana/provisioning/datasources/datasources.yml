@@ -15,15 +15,21 @@ datasources:
   # VictoriaLogs подключается плагином victoriametrics-logs-datasource: это значение "id"
   # из plugin.json (проверено на релизе v0.36.1). Не путать: репозиторий на GitHub называется
   # victorialogs-datasource, архив релиза — victoriametrics-logs-datasource-<версия>.zip,
-  # и только "id" решает, что писать в type.
+  # каталог в plugins/ обязан называться ровно как "id", и только "id" решает, что писать
+  # в type. Ошибиться здесь легко и в обратную сторону: Grafana на неизвестный type не
+  # ругается громко, datasource просто остаётся нездоровым.
   #
-  # Плагин не скачивается: download.grafana.com закрыт (см. CLAUDE.md, §2), поэтому блок
-  # закомментирован — иначе Grafana при старте ругается на неизвестный тип datasource.
-  # Раскомментировать, когда плагин установлен офлайн (README, «VictoriaLogs в Grafana»).
+  # Плагин не скачивается реестром: download.grafana.com закрыт (см. CLAUDE.md, §2), образ
+  # read-only, и скачивание плагинов в рантайме — канал доставки кода в контейнер. Кладёт
+  # архив человек офлайн; порядок и обязательный chmod +x на бэкенд-бинарник — README,
+  # «VictoriaLogs в Grafana». Без +x datasource заведётся и будет виден в списке, но
+  # Grafana не сможет запустить процесс плагина и проверки пройдут со ошибкой.
   #
-  # - name: VictoriaLogs
-  #   uid: victorialogs
-  #   type: victoriametrics-logs-datasource
-  #   access: proxy
-  #   url: http://victorialogs:9428
-  #   editable: false
+  # Применяется рестартом юнита: datasources/*.yml читается один раз при старте контейнера
+  # (CLAUDE.md, §11 — про провижининг Grafana).
+  - name: VictoriaLogs
+    uid: victorialogs
+    type: victoriametrics-logs-datasource
+    access: proxy
+    url: http://victorialogs:9428
+    editable: false
