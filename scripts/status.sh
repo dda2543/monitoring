@@ -92,6 +92,38 @@ for v in vm-data vlogs-data grafana-data; do
   [ -n "$mp" ] && printf '  %-14s %s\n' "$v" "$(du -sh "$mp" 2>/dev/null | cut -f1)"
 done
 
+echo "=== примонтированные файлы новее контейнера ==="
+# Раздел про то, чего раздел ниже не видит: репозиторий с рендером совпадает, а контейнер
+# всё равно старый. Конфиг, примонтированный ОТДЕЛЬНЫМ ФАЙЛОМ (scrape.yml, blackbox.yml),
+# git pull не перезаписывает, а заменяет — новый inode, а bind-mount продолжает показывать
+# старый. Hot-reload тут не помощник: VM честно перечитывает старое содержимое
+# (configCheckInterval=60s), и job из нового scrape.yml не появляется вовсе. Лечится
+# рестартом юнита — он пересоздаёт контейнер; `podman restart` не пересоздаёт и не лечит.
+# Замечено 2026-12-25: приехавший git pull'ом job не было в VM до рестарта её юнита.
+stale=0
+for unit_file in "$QUADLET_DIR"/*.container; do
+  [ -f "$unit_file" ] || continue
+  cname="$(sed -n 's/^ContainerName=//p' "$unit_file" | head -n 1)"
+  [ -n "$cname" ] || continue
+  # .Created — момент СОЗДАНИЯ контейнера: именно тогда разрешились его монтирования.
+  created="$(podman inspect "$cname" --format '{{.Created}}' 2>/dev/null)"
+  [ -n "$created" ] || continue
+  created_s="$(date -d "$created" +%s 2>/dev/null)" || continue
+  while IFS= read -r src; do
+    # named volume (vm-data), каталог (config/vm/targets) и tmpfs сюда не попадают:
+    # у каталога новый файл внутри виден сразу, он не «заменяется» при pull.
+    [ -f "$src" ] || continue
+    mtime="$(stat -c %Y "$src" 2>/dev/null)" || continue
+    if [ "$mtime" -gt "$created_s" ]; then
+      printf '  ВНИМАНИЕ %s: %s изменён позже, чем создан контейнер\n' "$cname" "$src"
+      printf '           лечение: systemctl --user restart %s.service (не podman restart)\n' \
+        "$(basename "$unit_file" .container)"
+      stale=1
+    fi
+  done < <(sed -n 's/^Volume=\([^:]*\):.*/\1/p' "$unit_file")
+done
+[ "$stale" -eq 0 ] && echo "  (все примонтированные файлы старше контейнеров, которые их читают)"
+
 echo "=== расхождение репозитория и установленных юнитов ==="
 # Юниты в $QUADLET_DIR — рендер из deploy/podman. Если после git pull их не пересобирали,
 # контейнеры работают со старыми сетями, лимитами и ретеншеном, оставаясь active:
