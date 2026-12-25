@@ -2086,7 +2086,8 @@
           "selected": false,
           "text": "*",
           "value": "*"
-        }
+        },
+        "description": "Фрагмент LogsQL становится фильтром: `timeout`, `hostname:<identity> AND level:error`, `NOT hostname:smoke-host`. Пустым поле оставлять нельзя — `()` LogsQL не разбирает, и панели покажут ошибку, а не пусто."
       },
       {
         "name": "log_level",
@@ -2095,34 +2096,35 @@
         "hide": 0,
         "includeAll": false,
         "multi": false,
-        "query": "Все:*,Ошибки:level:error,Предупреждения:level:warning,Информация:level:info",
+        "query": "*,level:error,level:warning,level:info",
         "options": [
           {
-            "text": "Все",
+            "text": "*",
             "value": "*",
             "selected": true
           },
           {
-            "text": "Ошибки",
+            "text": "level:error",
             "value": "level:error",
             "selected": false
           },
           {
-            "text": "Предупреждения",
+            "text": "level:warning",
             "value": "level:warning",
             "selected": false
           },
           {
-            "text": "Информация",
+            "text": "level:info",
             "value": "level:info",
             "selected": false
           }
         ],
         "current": {
           "selected": true,
-          "text": "Все",
+          "text": "*",
           "value": "*"
-        }
+        },
+        "description": "Значения — готовые фрагменты LogsQL, «*» означает все уровни. Подпись равна значению намеренно: с парой «текст:значение» в запрос уходило «Все:*» целиком, и панели с этой переменной пустовали, тогда как панель без неё показывала данные (снимок 2026-12-25)."
       }
     ]
   }
