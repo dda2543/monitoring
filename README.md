@@ -1196,7 +1196,8 @@ stat'ы и timeseries на том же `as n` рисуются числами (�
 CLAUDE.md                     устав агента
 deploy/host.env               всё, что зависит от хоста (единственная точка настройки)
 deploy/allowed-targets.txt    хосты, которым разрешено быть целями проб (рабочий список — .local.txt)
-deploy/podman/                Quadlet: сеть, 4 контейнера, images.txt
+deploy/podman/                Quadlet: 3 сети (monitoring, probe-egress, lan-access),
+                              5 контейнеров, images.txt
 config/vm/scrape.yml          что мониторим (единственный источник правды)
 config/blackbox/blackbox.yml  модули проб (tcp/http, без ICMP)
 config/grafana/provisioning/  datasource'ы и провайдеры дашбордов
