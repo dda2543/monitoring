@@ -128,7 +128,7 @@ function missingPublication(name, containerPort, proto = 'tcp') {
   try {
     status = sh(['inspect', '--format', '{{.State.Status}}', name]);
   } catch {
-    return `контейнер «${name}» не существует — стенд не установлен или юнит не поднят (bash scripts/status.sh)`;
+    return `контейнер «${name}» не существует — юнит не поднят или контейнер умер сразу после старта (bash scripts/status.sh, журнал: journalctl --user -u <юнит>.service)`;
   }
   if (status !== 'running') return `контейнер «${name}» в состоянии «${status}» — публикаций у не запущенного контейнера нет по определению`;
   return `порт ${containerPort}${proto === 'udp' ? '/udp' : ''} не опубликован — адрес публикации пуст или не совпадает (host.env)`;
