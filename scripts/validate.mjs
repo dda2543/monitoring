@@ -633,6 +633,32 @@ const HALOGEN_PROJECT_METRICS = [
   'prometheus_remote_storage_samples_total',
 ];
 for (const name of HALOGEN_PROJECT_METRICS) CONFIRMED_METRICS.add(name);
+
+// Метрики хоста стенда (json/stand/host.json). Их приносит в ту же базу vmagent с самой
+// машины (проект host-metrics, роль monitoring-host), поэтому «подтверждены» здесь значит
+// «имя есть в живой приёмной VM» — снято 2026-12-25 запросами к /api/v1/label/__name__/values
+// и instant-запросами. Оговорка: эти серии принёс node-exporter ДРУГОЙ машины (v1.13.1,
+// halogen), то есть подтверждены имена коллекторов этой мажорной версии, а не то, что
+// отдаёт наша сборка — состав коллекторов задаёт NODE_EXPORTER_COLLECTORS в host-metrics.
+//
+// node_hwmon_* (температуры и кулеры) — единственные, которых в базе нет вовсе: у того
+// хоста коллектор hwmon выключен (замер 2026-12-25: 47 имён в node_scrape_collector_success,
+// hwmon среди них). Эти два имени подтверждены только документацией коллектора и проверяются
+// на хосте — host-metrics/scripts/check.sh печатает chip/sensor и отдельным списком
+// коллекторы, отработавшие с ошибкой.
+const HOST_NODE_METRICS = [
+  'node_boot_time_seconds', 'node_cpu_scaling_frequency_hertz', 'node_dmi_info',
+  'node_disk_reads_completed_total', 'node_disk_writes_completed_total',
+  'node_entropy_available_bits', 'node_exporter_build_info', 'node_filefd_allocated',
+  'node_filefd_maximum', 'node_hwmon_fan_rpm', 'node_hwmon_temp_celsius',
+  'node_memory_Buffers_bytes', 'node_memory_Cached_bytes', 'node_memory_SwapCached_bytes',
+  'node_memory_SwapFree_bytes', 'node_memory_SwapTotal_bytes', 'node_network_receive_drop_total',
+  'node_network_receive_errs_total', 'node_network_speed_bytes', 'node_network_transmit_drop_total',
+  'node_network_transmit_errs_total', 'node_os_info', 'node_procs_blocked', 'node_procs_running',
+  'node_scrape_collector_duration_seconds', 'node_scrape_collector_success', 'node_thermal_zone_temp',
+  'node_vmstat_pswpin',
+];
+for (const name of HOST_NODE_METRICS) CONFIRMED_METRICS.add(name);
 // Полного парсера PromQL здесь нет, поэтому функции вычитаем списком.
 const PROM_FUNCS = new Set([
   'sum', 'avg', 'min', 'max', 'count', 'rate', 'irate', 'increase', 'histogram_quantile',
@@ -708,6 +734,9 @@ function checkDashboards(dashDir, providers) {
     const isProjectFile = short.includes(path.join('json', 'projects'));
     // Третья папка — наблюдаемые устройства, у них своя схема селекторов (README каталога).
     const isDeviceFile = short.includes(path.join('json', 'devices'));
+    // Четвёртый случай — дашборды самого стенда, которые лезут в метрики хоста. См. правило
+    // ниже: node_* в общей базе бывают и наши, и чужие.
+    const isStandFile = short.includes(path.join('json', 'stand'));
     const raw = readFileSync(file, 'utf8');
     raw.split(/\r?\n/).forEach((line, i) => {
       for (const [re, why] of DASH_FORBIDDEN) {
@@ -777,6 +806,13 @@ function checkDashboards(dashDir, providers) {
         // в неё позже). Каталог и правило — json/devices/README.md.
         if (isDeviceFile && !/(device|job)\s*=/.test(String(t.expr))) {
           err(short, `${label}: запрос без device="…" или job="…" — приёмник общий, без фильтра устройства в график поедат серии других устройств`);
+        }
+        // Метрики хоста приходят в общую базу и от нашей машины (vmagent ставит host= и
+        // role=), и от чужих хостов: у halogen свой node-exporter с job="node". Отличает
+        // их именно host=/role=, а не job — поэтому фильтр требует их, а не job.
+        if (isStandFile && /(^|[^a-zA-Z0-9_:])node_/.test(String(t.expr)) &&
+            !/(host|role)\s*=/.test(String(t.expr))) {
+          err(short, `${label}: метрика node_* без host="…" или role="…" — в этой базе лежат node_* других машин, и без фильтра график смешает два хоста`);
         }
         for (const name of metricNames(String(t.expr))) {
           if (!CONFIRMED_METRICS.has(name)) {
