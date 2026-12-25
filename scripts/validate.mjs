@@ -228,6 +228,51 @@ function scrapeTargets(file) {
   return { targets, modules };
 }
 
+// Ключи scrape.yml, которых в схеме VM нет. Это не придирка к стилю: VM разбирает свой
+// promscrape-конфиг строго и на неизвестном ключе падает fatal при старте, а не игнорирует
+// поле. Выглядит это как «контейнер таинственно исчезает через секунду после старта», и
+// без журнала не понять, что виноват конфиг.
+// Подтверждено 2026-12-25 на v1.158.0: refresh_interval в file_sd_configs (синтаксис
+// Prometheus, не VM) → «field refresh_interval not found in type promscrape.FileSDConfig».
+const VM_REJECTED_KEYS = [
+  {
+    key: 'refresh_interval',
+    under: 'file_sd_configs',
+    why: 'у VM интервал перечитки file_sd глобальный — -promscrape.fileSDCheckInterval, по умолчанию 30 с',
+  },
+];
+
+function checkVmScrapeKeys(file) {
+  // Номера строк нужны настоящие, поэтому файл читается как есть, а комментарии
+  // пропускаются точечно: stripComments сдвигает нумерацию, и подсказка «строка 116»
+  // привела бы в другое место.
+  const lines = readFileSync(file, 'utf8').split(/\r?\n/);
+  const indentOf = (l) => l.match(/^\s*/)[0].length;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim().startsWith('#')) continue;
+    const m = lines[i].match(/^(\s*)([A-Za-z_]\w*):/);
+    if (!m) continue;
+    const rule = VM_REJECTED_KEYS.find((r) => r.key === m[2]);
+    if (!rule) continue;
+    // Родитель — первая строка выше с меньшим отступом, которая не элемент списка:
+    // refresh_interval стоит соседом к `- files:` внутри того же элемента, и «родитель по
+    // отступу» без этой оговорки оказался бы списком файлов, а не блоком file_sd_configs.
+    // Именно блок-родитель отличает наш случай от законного refresh_interval чужого SD.
+    let parent = null;
+    for (let j = i - 1; j >= 0; j--) {
+      const t = lines[j].trim();
+      if (!t || t.startsWith('#') || t.startsWith('- ')) continue;
+      if (indentOf(lines[j]) < m[1].length) {
+        parent = (lines[j].match(/([A-Za-z_]\w*):/) || [])[1] ?? null;
+        break;
+      }
+    }
+    if (parent === rule.under) {
+      err(rel(file), `строка ${i + 1}: ${rule.key} внутри ${rule.under} — ${rule.why}; VM на неизвестном ключе не стартует (проверено 2026-12-25)`);
+    }
+  }
+}
+
 function grafanaDatasources(file) {
   const out = [];
   let current = null;
@@ -431,6 +476,7 @@ if (existsSync(bbFile)) checkBlackboxKeys(bbFile);
 
 const scrapeFile = path.join(ROOT, 'config/vm/scrape.yml');
 if (existsSync(scrapeFile)) {
+  checkVmScrapeKeys(scrapeFile);
   const { targets, modules: used } = scrapeTargets(scrapeFile);
   for (const m of used) {
     if (m.viaBlackbox) {
