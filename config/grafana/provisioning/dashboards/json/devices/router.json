@@ -1848,7 +1848,7 @@
       "id": 32,
       "type": "stat",
       "title": "Найдено строк",
-      "description": "Сколько строк пропускает текущий фильтр — поле «Поиск по логам» и «Уровень» вверху дашборда — за выбранное окно. Ноль здесь не отказ стенда: у устройства с узким набором тем поток штатно единицы строк в сутки. Кто шлёт и когда в последний раз — `node scripts/vl-tail.mjs --senders --since 7d`.",
+      "description": "Сколько строк пропускает текущий фильтр — «Отправитель логов», «Поиск по логам» и «Уровень» вверху дашборда — за выбранное окно. Имя отправителя по умолчанию берётся из метрики `sysName` (job `snmp_system`), а не из текста дашборда, поэтому литерала имени в файле нет. Ноль здесь не отказ стенда: у устройства с узким набором тем поток штатно единицы строк в сутки. Кто шлёт и когда в последний раз — `node scripts/vl-tail.mjs --senders --since 7d`.",
       "datasource": {
         "type": "victoriametrics-logs-datasource",
         "uid": "victorialogs"
@@ -1885,7 +1885,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(${log_q:raw}) AND (${log_level:raw}) | stats count() as n",
+          "expr": "hostname:${log_host:raw} AND (${log_q:raw}) AND (${log_level:raw}) | stats count() as n",
           "queryType": "stats"
         }
       ]
@@ -1936,7 +1936,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(${log_q:raw}) AND level:error | stats count() as n",
+          "expr": "hostname:${log_host:raw} AND (${log_q:raw}) AND level:error | stats count() as n",
           "queryType": "stats"
         }
       ]
@@ -1985,7 +1985,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(${log_q:raw}) AND (${log_level:raw}) AND (proc_id:* OR app_name:*) | coalesce(proc_id, app_name) as proc | stats by (proc) count() as n | sort by (n) desc | limit 10",
+          "expr": "hostname:${log_host:raw} AND (${log_q:raw}) AND (${log_level:raw}) AND (proc_id:* OR app_name:*) | coalesce(proc_id, app_name) as proc | stats by (proc) count() as n | sort by (n) desc | limit 10",
           "queryType": "stats"
         }
       ]
@@ -2039,7 +2039,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(${log_q:raw}) AND (${log_level:raw}) | stats by (level) count() as n",
+          "expr": "hostname:${log_host:raw} AND (${log_q:raw}) AND (${log_level:raw}) | stats by (level) count() as n",
           "queryType": "statsRange"
         }
       ]
@@ -2068,7 +2068,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(${log_q:raw}) AND (${log_level:raw}) | sort by (_time) desc | limit 500",
+          "expr": "hostname:${log_host:raw} AND (${log_q:raw}) AND (${log_level:raw}) | sort by (_time) desc | limit 500",
           "queryType": "instant"
         }
       ]
@@ -2076,6 +2076,27 @@
   ],
   "templating": {
     "list": [
+      {
+        "name": "log_host",
+        "type": "query",
+        "label": "Отправитель логов",
+        "hide": 0,
+        "datasource": {
+          "type": "prometheus",
+          "uid": "victoriametrics"
+        },
+        "definition": "label_values(sysName{device=\"router\"}, sysName)",
+        "query": "label_values(sysName{device=\"router\"}, sysName)",
+        "refresh": 2,
+        "regex": "",
+        "sort": 0,
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "selected": false
+        },
+        "description": "Значение приходит из метрик, а не из текста дашборда: `sysName` (SNMP, job `snmp_system`) = identity роутера, и тем же значением роутер подписывает свои syslog-строки — поле `hostname` в VictoriaLogs. Проверено 2026-12-25: `sysName{device=\"router\"}` даёт `MikroTikDDA`, и `vl-tail.mjs --senders` печатает то же имя. Литерала имени в файле поэтому нет — hostname устройства в репозиторий вписать нельзя (CLAUDE.md §5). Если переменная пуста (обход SNMP молчит или модуль `system` не собран), панели ряда покажут ошибку разбора LogsQL вместо пустоты — это не «логов нет», а «имени нет»: проверить `up{job=\"snmp_system\"}`."
+      },
       {
         "name": "log_q",
         "type": "textbox",
@@ -2087,7 +2108,7 @@
           "text": "*",
           "value": "*"
         },
-        "description": "Фрагмент LogsQL становится фильтром: `timeout`, `hostname:<identity> AND level:error`, `NOT hostname:smoke-host`. Пустым поле оставлять нельзя — `()` LogsQL не разбирает, и панели покажут ошибку, а не пусто."
+        "description": "Фрагмент LogsQL становится фильтром: `timeout`, `level:error AND adlist`, `NOT proc_id:adlist`. Пустым поле оставлять нельзя — `()` LogsQL не разбирает, и панели покажут ошибку, а не пусто. Имя отправителя здесь искать не нужно: оно уже в фильтре переменной «Отправитель логов»."
       },
       {
         "name": "log_level",
