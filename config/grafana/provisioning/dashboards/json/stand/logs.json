@@ -92,7 +92,7 @@
       "id": 5,
       "type": "table",
       "title": "Отправители",
-      "description": "Сколько строк принёс каждый отправитель. hostname — то, что написал сам отправитель: у роутера до 2026-12-24 в этом поле был адрес вместо имени, теперь имя (MikroTikDDA), и один роутер из-за этого числится двумя отправителями — старые строки никуда не делись, группировку строить по новому значению.",
+      "description": "Сколько строк принёс каждый отправитель. hostname — то, что написал сам отправитель: у роутера до 2026-12-24 в этом поле был адрес вместо имени, теперь имя (MikroTikDDA), и один роутер из-за этого числится двумя отправителями — старые строки никуда не делись, группировку строить по новому значению.\n\nЗапрос идёт через Raw Logs (`queryType: instant`), а не через Instant/`stats`: на `stats_query` плагин превращает каждую серию в отдельную колонку, и таблица расползается за горизонтальный скролл (значения верные, форма — мусор; видно на живом рендере 2026-12-25). Тот же LogsQL на `/select/logsql/query` отвечает одной строкой на группу с полями `n` и `hostname` — проверено из песочницы 2026-12-25.",
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
       "gridPos": { "h": 6, "w": 12, "x": 12, "y": 1 },
       "fieldConfig": {
@@ -105,14 +105,14 @@
       },
       "options": { "showHeader": true, "footer": { "show": false, "reducer": ["sum"], "countRows": false, "fields": "" } },
       "targets": [
-        { "refId": "A", "expr": "* | stats by (hostname) count() as n | sort by (n) desc | limit 20", "queryType": "stats" }
+        { "refId": "A", "expr": "* | stats by (hostname) count() as n | sort by (n) desc | limit 20", "queryType": "instant" }
       ]
     },
     {
       "id": 6,
       "type": "table",
       "title": "Процессы отправителя",
-      "description": "proc_id заполняется не всеми отправителями: RouterOS подписывает процесс именем (на замер 2026-12-25 — adlist у строк про скачивание списков), а служебные строки smoke.mjs приезжают с числовым proc_id. Отладочная тема dns поля proc_id не несёт вовсе, поэтому запрос отбирает только строки с полем — иначе таблица показала бы одну безымянную строку на весь шум.",
+      "description": "proc_id заполняется не всеми отправителями: RouterOS подписывает процесс именем (на замер 2026-12-25 — adlist у строк про скачивание списков), а служебные строки smoke.mjs приезжают с числовым proc_id. Отладочная тема dns поля proc_id не несёт вовсе, поэтому запрос отбирает только строки с полем — иначе таблица показала бы одну безымянную строку на весь шум. Raw Logs (`queryType: instant`) вместо `stats` — по той же причине, что у «Отправителей»: на stats_query каждая серия становится колонкой.",
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
       "gridPos": { "h": 6, "w": 12, "x": 12, "y": 7 },
       "fieldConfig": {
@@ -125,7 +125,7 @@
       },
       "options": { "showHeader": true, "footer": { "show": false, "reducer": ["sum"], "countRows": false, "fields": "" } },
       "targets": [
-        { "refId": "A", "expr": "proc_id:* | stats by (proc_id) count() as n | sort by (n) desc | limit 20", "queryType": "stats" }
+        { "refId": "A", "expr": "proc_id:* | stats by (proc_id) count() as n | sort by (n) desc | limit 20", "queryType": "instant" }
       ]
     },
     {
@@ -168,24 +168,24 @@
       "id": 9,
       "type": "logs",
       "title": "Ошибки",
-      "description": "Только level=error. На замер 2026-12-25 это `http client error: timeout connecting` от proc_id=adlist (facility_keyword=daemon) раз в четыре часа — роутер не может скачать список блокировок; на панель это смотрим как на факт про устройство, а не про стенд.",
+      "description": "Только level=error. На замер 2026-12-25 это `http client error: timeout connecting` от proc_id=adlist (facility_keyword=daemon) раз в четыре часа — роутер не может скачать список блокировок; на панель это смотрим как на факт про устройство, а не про стенд.\n\nТип запроса — Raw Logs, `queryType: instant`. Значение `hits` в панели быть не должно: это не «Raw Logs», а служебный тип, которым плагин сам строит гистограмму объёма (в `module.js` он ставится только как supportingQueryType для instant-запроса), и панель с ним не отправляет ни одного запроса — выглядит исправной и пустой (проверено глазами 2026-12-25).",
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
       "gridPos": { "h": 10, "w": 12, "x": 0, "y": 14 },
       "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending", "enableLogDetails": true },
       "targets": [
-        { "refId": "A", "expr": "level:error", "queryType": "hits" }
+        { "refId": "A", "expr": "level:error", "queryType": "instant" }
       ]
     },
     {
       "id": 10,
       "type": "logs",
       "title": "Всё подряд",
-      "description": "Поток целиком, новые сверху. Ограничение на строки стоит в запросе: без него за сутки выбирается всё, включая отладочные строки dns, и панель начинает тормозить.",
+      "description": "Поток целиком, новые сверху. Ограничение на строки стоит в запросе: без него за сутки выбирается всё, включая отладочные строки dns, и панель начинает тормозить. Тип — Raw Logs (`instant`), как у «Ошибок»; на замер 2026-12-25 запрос отдаёт все 500 строк.",
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
       "gridPos": { "h": 10, "w": 12, "x": 12, "y": 14 },
       "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending", "enableLogDetails": true },
       "targets": [
-        { "refId": "A", "expr": "* | sort by (_time) desc | limit 500", "queryType": "hits" }
+        { "refId": "A", "expr": "* | sort by (_time) desc | limit 500", "queryType": "instant" }
       ]
     }
   ]
