@@ -1,0 +1,192 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "refresh": "5m",
+  "tags": ["monitoring", "logs"],
+  "time": { "from": "now-24h", "to": "now" },
+  "timezone": "",
+  "title": "Стенд: логи (VictoriaLogs)",
+  "uid": "logs",
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Что в базе",
+      "description": "VictoriaLogs принимает syslog от устройств (решение владельца 2026-12-24) и служебные строки smoke.mjs. Ретеншен 14 суток. Про объём честно: полезный поток роутера — десятки строк в сутки, а 99,9% суточного объёма за 2026-12-24 дала отладочная тема dns на RouterOS (16990 строк за один час, `dns,packet id:…`), и у таких строк нет полей level и facility_keyword вовсе.\n\nСинтаксис LogsQL, проверенный на нашей базе 2026-12-25: «поле существует» пишется `поле:*`, а не `_exists:поле` — второе возвращает ноль; фильтр по значению — `поле:значение`, форма `поле=\"значение\"` отбивается в 400. Фильтра по времени в запросах нет намеренно: диапазон приходит из time picker'а дашборда.",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Строк",
+      "description": "Всего строк в выбранном диапазоне. Диапазон задаётся сверху дашборда, в запросе фильтра по времени нет.",
+      "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 1 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green" }] }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": { "calcs": ["lastNotNull"] }
+      },
+      "targets": [
+        { "refId": "A", "expr": "* | stats count() as n", "queryType": "stats" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Ошибки",
+      "description": "Строк с level=error. Поле level есть только у строк, пришедших с syslog-приоритетом; отладочные темы RouterOS его не несут, поэтому «ошибок нет» и «строк без level» — разные утверждения. На замер 2026-12-25 это 4 строки: `http client error: timeout connecting` от proc_id=adlist, раз в ~4 часа — роутер не скачивает список блокировки.",
+      "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 1 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "green" }, { "color": "red", "value": 1 }]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": { "calcs": ["lastNotNull"] }
+      },
+      "targets": [
+        { "refId": "A", "expr": "level:error | stats count() as n", "queryType": "stats" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Без level",
+      "description": "Строк без поля level — это отладочные темы RouterOS (в первую очередь dns) и прочие сообщения без syslog-приоритета. Панель про шум, а не про аварию: если она выросла резко, на устройстве включили лишнюю debug-тему.",
+      "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 1 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "blue" }] }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": { "calcs": ["lastNotNull"] }
+      },
+      "targets": [
+        { "refId": "A", "expr": "NOT level:* | stats count() as n", "queryType": "stats" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Отправители",
+      "description": "Сколько строк принёс каждый отправитель. hostname — то, что написал сам отправитель: у роутера до 2026-12-24 в этом поле был адрес вместо имени, теперь имя (MikroTikDDA), и один роутер из-за этого числится двумя отправителями — старые строки никуда не делись, группировку строить по новому значению.",
+      "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 1 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": { "filterable": false, "align": "auto" },
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green" }] }
+        },
+        "overrides": []
+      },
+      "options": { "showHeader": true, "footer": { "show": false, "reducer": ["sum"], "countRows": false, "fields": "" } },
+      "targets": [
+        { "refId": "A", "expr": "* | stats by (hostname) count() as n | sort by (n) desc | limit 20", "queryType": "stats" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Процессы отправителя",
+      "description": "proc_id заполняется не всеми отправителями: RouterOS подписывает процесс именем (на замер 2026-12-25 — adlist у строк про скачивание списков), а служебные строки smoke.mjs приезжают с числовым proc_id. Отладочная тема dns поля proc_id не несёт вовсе, поэтому запрос отбирает только строки с полем — иначе таблица показала бы одну безымянную строку на весь шум.",
+      "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 7 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": { "filterable": false, "align": "auto" },
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green" }] }
+        },
+        "overrides": []
+      },
+      "options": { "showHeader": true, "footer": { "show": false, "reducer": ["sum"], "countRows": false, "fields": "" } },
+      "targets": [
+        { "refId": "A", "expr": "proc_id:* | stats by (proc_id) count() as n | sort by (n) desc | limit 20", "queryType": "stats" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Поток по уровню",
+      "description": "Число строк в бакете по level. Бакет задаёт не запрос, а шаг (step), который Grafana считает сама по диапазону: проверено 2026-12-25, `stats_query_range` с `_time:5m` внутри LogsQL и без него отвечает одинаково. Пустых бакетов в ответе нет вовсе — series приходит разреженной, и для суток с десятками полезных строк это нормально. Строки без level (отладочные темы RouterOS) приезжают отдельной серией с пустым значением лейбла — это тот же шум, что на панели «Без level».",
+      "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 40,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green" }] }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "* | stats by (level) count() as n", "queryType": "statsRange" }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "Чтение",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 13 }
+    },
+    {
+      "id": 9,
+      "type": "logs",
+      "title": "Ошибки",
+      "description": "Только level=error. На замер 2026-12-25 это `http client error: timeout connecting` от proc_id=adlist (facility_keyword=daemon) раз в четыре часа — роутер не может скачать список блокировок; на панель это смотрим как на факт про устройство, а не про стенд.",
+      "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 14 },
+      "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending", "enableLogDetails": true },
+      "targets": [
+        { "refId": "A", "expr": "level:error", "queryType": "hits" }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "logs",
+      "title": "Всё подряд",
+      "description": "Поток целиком, новые сверху. Ограничение на строки стоит в запросе: без него за сутки выбирается всё, включая отладочные строки dns, и панель начинает тормозить.",
+      "datasource": { "type": "victoriametrics-logs-datasource", "uid": "victorialogs" },
+      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 14 },
+      "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending", "enableLogDetails": true },
+      "targets": [
+        { "refId": "A", "expr": "* | sort by (_time) desc | limit 500", "queryType": "hits" }
+      ]
+    }
+  ]
+}
