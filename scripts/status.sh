@@ -92,6 +92,30 @@ for v in vm-data vlogs-data grafana-data; do
   [ -n "$mp" ] && printf '  %-14s %s\n' "$v" "$(du -sh "$mp" 2>/dev/null | cut -f1)"
 done
 
+echo "=== метрики хоста стенда (приходят push'ем, в scrape.yml их нет) ==="
+# Отдельный раздел, потому что у этих метрик другой путь: node_exporter и vmagent стоят на
+# самом хосте (проект host-metrics, роль monitoring-host) и сами пишут в VM. Значит «цели
+# нет в scrape.yml» — не поломка, а норма, а «серий нет в базе» означает либо не поставленную
+# роль, либо вставший vmagent. Спрашиваем VM изнутри сети стенда: маршрута с хоста на VM нет,
+# и в образе VM нет шелла — тот же приём, что у smoke.mjs и metrics-inventory.mjs.
+if podman ps --format '{{.Names}}' 2>/dev/null | grep -qx grafana; then
+  up="$(podman exec grafana wget -q -O - --timeout 10 \
+    'http://victoria-metrics:8428/api/v1/query?query=up%7Brole%3D%22monitoring-host%22%7D' 2>&1)"
+  case "$up" in
+    *'"value"'*) printf '  up{role="monitoring-host"} есть — экспортёр хоста отвечает\n';;
+    *) printf '  up{role="monitoring-host"} НЕТ — роль monitoring-host не поставлена или vmagent лежит.\n'
+       printf '       проверить: bash <host-metrics>/scripts/check.sh --role monitoring-host\n';;
+  esac
+  # Число серий — второй, независимый признак: up есть и когда экспортёр отдаёт одну метрику,
+  # а дашборд json/stand/host.json строится на всём наборе коллекторов.
+  n="$(podman exec grafana wget -q -O - --timeout 10 \
+    'http://victoria-metrics:8428/api/v1/query?query=count%28%7Brole%3D%22monitoring-host%22%7D%29' 2>&1 \
+    | sed -n 's/.*"value":\[[^,]*,\("[0-9.]*\)"\].*/\1/p')"
+  printf '  серий хоста в базе: %s\n' "${n:-0}"
+else
+  echo "  (grafana не запущена — спросить нечем)"
+fi
+
 echo "=== примонтированные файлы новее контейнера ==="
 # Раздел про то, чего раздел ниже не видит: репозиторий с рендером совпадает, а контейнер
 # всё равно старый. Конфиг, примонтированный ОТДЕЛЬНЫМ ФАЙЛОМ (scrape.yml, blackbox.yml),
