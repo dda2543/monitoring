@@ -145,6 +145,32 @@ test('--drop убирает метрику по имени — когда зап
   assert.ok(removed.some((r) => r.metric === 'mtxrCtIpv4Entries' && /--drop/.test(r.reason)));
 });
 
+test('counts говорит, сколько записей увидел разбор: ноль при живом модуле — слепота, а не пустота', () => {
+  // 3 записи было в модуле до вычистки — именно их и обязан посчитать разбор
+  const { counts } = buildConfig({ fullText: DUP, authsText: AUTHS, modules: ['mikrotik'] });
+  assert.deepEqual(counts, [{ module: 'mikrotik', metrics: 3 }]);
+  // модуль только с walk — не ошибка, но и записей метрик в нём нет
+  const onlyWalk = buildConfig({ fullText: FULL, authsText: AUTHS, modules: ['system'] });
+  assert.deepEqual(onlyWalk.counts, [{ module: 'system', metrics: 0 }]);
+});
+
+test('--drop по имени, которого в модулях нет, — ошибка, а не молчаливое «ничего не убрано»', () => {
+  assert.throws(
+    () => buildConfig({ fullText: DUP, authsText: AUTHS, modules: ['mikrotik'], drop: ['mtxrNetFoo'] }),
+    /нет метрик mtxrNetFoo/
+  );
+});
+
+test('убрать из модуля все метрики до единой — ошибка: обход дерева впустую выглядит как «метрик нет»', () => {
+  assert.throws(
+    () => buildConfig({
+      fullText: DUP, authsText: AUTHS, modules: ['mikrotik'],
+      drop: ['mtxrCtTotalEntries', 'mtxrCtIpv4Entries'],
+    }),
+    /не осталось ни одной метрики/
+  );
+});
+
 test('одно имя в двух модулях — не дубликат: один обход читает один модуль', () => {
   const two = [
     'modules:',

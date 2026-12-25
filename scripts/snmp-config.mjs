@@ -98,13 +98,16 @@ export function moduleNames(fullText) {
 //
 // Убирается запись целиком, от «- name:» до следующей записи того же списка или ключа
 // меньшего отступа — иначе от метрики остались бы висящие «oid:»/«type:» соседям.
-function pruneModule(moduleName, lines, drop, removed) {
+function pruneModule(moduleName, lines, drop) {
+  const removed = [];
   const items = [];
   lines.forEach((line, i) => {
     const m = line.match(METRIC_ITEM);
     if (m) items.push({ i, name: m[2], indent: m[1].length });
   });
-  if (!items.length) return lines;
+  // Пустой список — это не «модуль без метрик» (такие бывают: только walk), а возможная
+  // слепота разбора: число записей печатается в CLI именно затем, чтобы слепоту видеть.
+  if (!items.length) return { lines, removed, metrics: 0, kept: 0 };
 
   const endOf = (k) => {
     if (k + 1 < items.length) return items[k + 1].i;
@@ -128,16 +131,22 @@ function pruneModule(moduleName, lines, drop, removed) {
     }
     seen.add(it.name);
   }
-  if (!cut.length) return lines;
+  if (!cut.length) return { lines, removed, metrics: items.length, kept: items.length };
 
   const keep = new Array(lines.length).fill(true);
   for (const [from, to] of cut) for (let i = from; i < to; i++) keep[i] = false;
-  return lines.filter((_, i) => keep[i]);
+  return {
+    lines: lines.filter((_, i) => keep[i]),
+    removed,
+    metrics: items.length,
+    kept: items.length - removed.length,
+  };
 }
 
 // Собрать итоговый файл: auths из authsText, модули — из fullText.
-// Возвращает { text, removed } — removed описывает всё, что вычищено из модулей: молча
-// терять метрики нельзя, их потом ищут как «почему панель пустая».
+// Возвращает { text, removed, counts }: removed — что вычищено (молча терять метрики
+// нельзя, их потом ищут как «почему панель пустая»), counts — сколько записей метрик
+// разбор увидел в каждом модуле (нуль при живом модуле = разбор слепой, а не модуль пустой).
 export function buildConfig({ fullText, authsText, modules, drop = [] }) {
   if (!modules.length) throw new Error('не указан ни одного модуля: --modules a,b');
 
@@ -166,7 +175,31 @@ export function buildConfig({ fullText, authsText, modules, drop = [] }) {
   }
 
   const removed = [];
-  const kept = modules.map((m) => pruneModule(m, available.find((a) => a.name === m).lines, drop, removed));
+  const counts = [];
+  const kept = modules.map((m) => {
+    const r = pruneModule(m, available.find((a) => a.name === m).lines, drop);
+    removed.push(...r.removed);
+    counts.push({ module: m, metrics: r.metrics });
+    // Модуль без единой метрики после вычистки — это не «так вышло»: коллектор будет
+    // ходить по дереву и отдавать пустоту, а выглядеть это будет как «метрик нет».
+    if (r.metrics > 0 && r.kept === 0) {
+      throw new Error(
+        `в модуле «${m}» не осталось ни одной метрики (было ${r.metrics}, убраны все). ` +
+        '--drop перечисляет лишнее, а не весь модуль: если модуль не нужен — уберите его из --modules'
+      );
+    }
+    return r.lines;
+  });
+  // Несработавший --drop обязан быть ошибкой, а не «пересобрали и починили»: опечатка в
+  // имени и разбор, который не увидел записей, выглядят одинаково молчаливо.
+  const unmatched = drop.filter((d) => !removed.some((r) => r.metric === d));
+  if (unmatched.length) {
+    throw new Error(
+      `--drop: в собранных модулях (${modules.join(', ')}) нет метрик ${unmatched.join(', ')}. ` +
+      `Записей метрик по модулям: ${counts.map((c) => `${c.module}=${c.metrics}`).join(', ')} — ` +
+      'имя берите из текста ошибки коллектора или из встроенного snmp.yml, а не наугад'
+    );
+  }
   const header = [
     '# Собрано scripts/snmp-config.mjs — руками не править: следующий прогон перезапишет.',
     '# Источник auths — config/snmp/snmp-auths.example.yaml, модулей — встроенный snmp.yml образа.',
@@ -187,7 +220,7 @@ export function buildConfig({ fullText, authsText, modules, drop = [] }) {
       'Меньше модулей: --modules перечисляет, что именно коллектору разрешено читать'
     );
   }
-  return { text: out, removed };
+  return { text: out, removed, counts };
 }
 
 // ---------- CLI ----------
@@ -213,7 +246,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       throw new Error('нужно: --in <полный snmp.yml> --modules a,b --auths <файл доступа> --out <результат> (или --list <файл>)');
     }
     const drop = (opt('drop') || '').split(',').map((s) => s.trim()).filter(Boolean);
-    const { text, removed } = buildConfig({
+    const { text, removed, counts } = buildConfig({
       fullText: readFileSync(in_, 'utf8'),
       authsText: readFileSync(auths, 'utf8'),
       modules,
@@ -223,7 +256,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     // Что вычищено — печатается всегда: молча потерянная метрика ищется потом как
     // «панель пустая», а не как «сборщик убрал дубликат».
     for (const r of removed) console.log(`убрано: ${r.module}:${r.metric} — ${r.reason}`);
-    console.log(`готово: ${out} (${Buffer.byteLength(text)} байт, модули: ${modules.join(', ')})`);
+    // Число записей на модуль — самопроверка разбора: «mikrotik=0» при живом модуле значит,
+    // что сборщик метрик не видит, а не что модуль пустой.
+    console.log(`готово: ${out} (${Buffer.byteLength(text)} байт, записей метрик: ` +
+      `${counts.map((c) => `${c.module}=${c.metrics}`).join(', ')})`);
   } catch (e) {
     console.error(`ОШИБКА: ${e.message || e}`);
     process.exit(1);
