@@ -275,6 +275,36 @@ fi
 systemctl --user start "${START[@]}"
 systemctl --user enable "${START[@]}" >/dev/null 2>&1 || true
 
+# «Готово» должно означать «контейнеры работают», а не «start-заказ поставлен в очередь».
+# Прогон 2026-12-25: install.sh напечатал «Готово», а victoria-metrics и snmp-exporter не
+# существовали как контейнеры вообще — заказ systemd выполнил, контейнер умер сразу после
+# старта, а Restart=always пересоздаёт его по кругу. set -e тут помочь не мог: start не
+# завершился с ошибкой. Правду показал только smoke.mjs, и то по косвенному признаку.
+# Ждём, а не спим одной цифрой: первый старт Grafana на медленном носителе бывает долгим.
+deadline=$((SECONDS + 90))
+while :; do
+  bad=()
+  for u in "${START[@]}"; do
+    st="$(systemctl --user is-active "${u}.service" 2>&1 || true)"
+    [ "$st" = "active" ] || bad+=("${u} (${st})")
+  done
+  [ "${#bad[@]}" -eq 0 ] && break
+  [ "$SECONDS" -lt "$deadline" ] || break
+  sleep 3
+done
+if [ "${#bad[@]}" -gt 0 ]; then
+  warn "не в состоянии active: ${bad[*]} — последние строки журнала по каждому:"
+  for u in "${START[@]}"; do
+    st="$(systemctl --user is-active "${u}.service" 2>&1 || true)"
+    [ "$st" = "active" ] && continue
+    printf '  %s.service — %s\n' "$u" "$st" >&2
+    # || true: нет журнала (нет systemd-сессии с journald) — не повод терять остальной вывод.
+    journalctl --user -u "${u}.service" --no-pager -n 6 2>/dev/null | sed 's/^/    /' >&2 || true
+  done
+  die "стенд поднялся не полностью — причина в журнале выше, подробно: bash scripts/status.sh"
+fi
+log "юниты active: ${START[*]}"
+
 log ""
 BIND="${GRAFANA_BIND_ADDR:-127.0.0.1}"
 log "Готово. Наружу опубликованы:"
