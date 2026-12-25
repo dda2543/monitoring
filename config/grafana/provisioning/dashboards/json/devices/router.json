@@ -623,7 +623,7 @@
       "id": 14,
       "type": "table",
       "title": "Инвентарь интерфейсов",
-      "description": "Срез по состоянию на последний скрейп. ifType — текстовое значение перечисления, которое коллектор кладёт лейблом к ifType_info; скорость и MTU для мостов и VLAN-интерфейсов равны нулю, потому что у них нет собственной физической скорости.",
+      "description": "Срез по состоянию на последний скрейп. ifType — текстовое значение перечисления, которое коллектор кладёт лейблом к ifType_info; скорость и MTU для мостов и VLAN-интерфейсов равны нулю, потому что у них нет собственной физической скорости.\n\nКаждый запрос свёрнут sum by до ключа склейки плюс нужный лейбл. Без этого joinByField приносит все лейблы каждого кадра и дублирует их колонками «ifAlias 1», «ifAlias 2», «ifAlias 3» — проверено на живом рендере 2026-12-25. Снимать sum by можно только вместе с правкой transform.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
@@ -719,35 +719,35 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ifOperStatus{device=\"router\"}",
+          "expr": "sum by (ifName, ifAlias) (ifOperStatus{device=\"router\"})",
           "instant": true,
           "format": "table",
           "legendFormat": ""
         },
         {
           "refId": "B",
-          "expr": "ifAdminStatus{device=\"router\"}",
+          "expr": "sum by (ifName) (ifAdminStatus{device=\"router\"})",
           "instant": true,
           "format": "table",
           "legendFormat": ""
         },
         {
           "refId": "C",
-          "expr": "ifType_info{device=\"router\"}",
+          "expr": "sum by (ifName, ifType) (ifType_info{device=\"router\"})",
           "instant": true,
           "format": "table",
           "legendFormat": ""
         },
         {
           "refId": "D",
-          "expr": "ifHighSpeed{device=\"router\"}",
+          "expr": "sum by (ifName) (ifHighSpeed{device=\"router\"})",
           "instant": true,
           "format": "table",
           "legendFormat": ""
         },
         {
           "refId": "E",
-          "expr": "ifMtu{device=\"router\"}",
+          "expr": "sum by (ifName) (ifMtu{device=\"router\"})",
           "instant": true,
           "format": "table",
           "legendFormat": ""
@@ -789,10 +789,10 @@
               "ifName": "Интерфейс",
               "ifAlias": "Описание",
               "ifType": "Тип",
-              "ifHighSpeed": "Скорость, Мбит/с",
-              "ifMtu": "MTU",
               "Value #A": "oper",
-              "Value #B": "admin"
+              "Value #B": "admin",
+              "Value #D": "Скорость, Мбит/с",
+              "Value #E": "MTU"
             }
           }
         }
@@ -980,7 +980,7 @@
       "id": 19,
       "type": "row",
       "title": "Система роутера (job snmp_mikrotik_system)",
-      "description": "Отдельный job, модуль mikrotik, интервал 5 минут. Первый зелёный скрейп — 2026-12-25: обход стоит 0,34 с из 60 доступных, 1552 PDU, 144 КБ ответа, 1535 серий (if_mib-обход для сравнения — 693). Три вещи про этот обход важно знать, иначе панели читаются неверно.\n\nМодуль ≠ устройство. Модуль описывает 417 записей, устройство отвечает примерно на 178 имён: очередей (mtxrQueue*) в ответе нет вовсе, из датчиков (mtxrHl*) плата отдаёт только температуру процессора, частоту и строку «вентилятор» со значением n/a — напряжений, тока, мощности и тахометров на этой панели не будет, и это не наша недоработка.\n\nConntrack в панели не попал намеренно: строки таблицы mtxrCtTotalEntries дублируют себя именем (лейблов-индексов у них нет), реестр экспортёра на дубликате отбрасывает весь ответ — это и был 500 на первом включении. Лечится --drop mtxrCtTotalEntries при сборке секрета, см. README «Метрики устройств по SNMP».\n\nЗагрузки процессора и памяти в модуле нет ни под каким именем — ни mtxrSystemResource*, ни hrProcessorLoad. Панелей «CPU» и «RAM» по этому обходу не будет, пока не собран отдельный модуль под HOST-RESOURCES и пока RouterOS на него отвечает.",
+      "description": "Отдельный job, модуль mikrotik, интервал 5 минут. Первый зелёный скрейп — 2026-12-25: обход стоит 0,34 с из 60 доступных, 1552 PDU, 144 КБ ответа, 1535 серий (if_mib-обход для сравнения — 693). Три вещи про этот обход важно знать, иначе панели читаются неверно.\n\nМодуль ≠ устройство. Модуль описывает 417 записей, устройство отвечает примерно на две сотни имён (замеры 2026-12-25: 174 утром, 186 вечером — список растёт, когда появляются клиенты Wi-Fi и трафик): очередей (mtxrQueue*) в ответе нет вовсе, из датчиков (mtxrHl*) плата отдаёт только температуру процессора, частоту и строку «вентилятор» со значением n/a — напряжений, тока, мощности и тахометров на этой панели не будет, и это не наша недоработка.\n\nConntrack в панели не попал намеренно: строки таблицы mtxrCtTotalEntries дублируют себя именем (лейблов-индексов у них нет), реестр экспортёра на дубликате отбрасывает весь ответ — это и был 500 на первом включении. Лечится --drop mtxrCtTotalEntries при сборке секрета, см. README «Метрики устройств по SNMP».\n\nЗагрузки процессора и памяти в модуле нет ни под каким именем — ни mtxrSystemResource*, ни hrProcessorLoad. Панелей «CPU» и «RAM» по этому обходу не будет, пока не собран отдельный модуль под HOST-RESOURCES и пока RouterOS на него отвечает.",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -992,7 +992,7 @@
     {
       "id": 20,
       "type": "stat",
-      "title": "Температура процессора",
+      "title": "Температура CPU",
       "description": "mtxrHlProcessorTemperature приезжает в десятых долях градуса (в базе 640), поэтому в запросе деление на 10 — иначе панель показала бы 640 °C. Единицу подтверждаем по величине значения, а не по описанию MIB. Порогов намеренно нет: панель показывает значение.",
       "datasource": {
         "type": "prometheus",
@@ -1086,7 +1086,7 @@
     {
       "id": 22,
       "type": "stat",
-      "title": "Клиентов Wi-Fi",
+      "title": "Клиенты Wi-Fi",
       "description": "Число строк таблицы ассоциаций mtxrWifiRegistration*. Счётчик mtxrWlRtabEntryCount для того же не годится: на этом роутере он отдаёт 0 при трёх ассоциированных клиентах, поэтому панель построена на count() по таблице, а не на счётчике.",
       "datasource": {
         "type": "prometheus",
@@ -1133,7 +1133,7 @@
     {
       "id": 23,
       "type": "stat",
-      "title": "Уровень лицензии RouterOS",
+      "title": "Лицензия",
       "description": "mtxrLicLevel — уровень лицензии RouterOS (0–6). Software ID лицензии на панель не брали намеренно: он идентифицирует устройство вовне, а на панели его ценность нулевая.",
       "datasource": {
         "type": "prometheus",
@@ -1180,8 +1180,8 @@
     {
       "id": 24,
       "type": "stat",
-      "title": "Ответ экспортёра",
-      "description": "Размер тела ответа коллектора по системному job (144 КБ на замер 2026-12-25). Вместе с «Серий в обходе» это и есть цена широкого обхода.",
+      "title": "Ответ",
+      "description": "Размер тела ответа коллектора по системному job (144 КБ на замер 2026-12-25). Вместе с «Серий» это и есть цена широкого обхода.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
@@ -1227,7 +1227,7 @@
     {
       "id": 25,
       "type": "stat",
-      "title": "Серий в обходе",
+      "title": "Серий",
       "description": "Сколько серий приносит один скрейп job=snmp_mikrotik_system (1535 на замер 2026-12-25). Для сравнения: if_mib-обход того же роутера даёт 693 серии.",
       "datasource": {
         "type": "prometheus",
@@ -1275,7 +1275,7 @@
       "id": 26,
       "type": "table",
       "title": "Паспорт устройства",
-      "description": "Текстовые значения SNMP-модуль отдаёт не телом метрики, а лейблом с тем же именем (сама метрика при этом равна 1), поэтому в таблице это колонки-лейблы — тот же приём, что в «Инвентаре интерфейсов» выше. Версия из mtxrFirmwareVersion (на замере 7.19.6) не совпадает с версией раздела в соседней таблице (RouterOS v7.22.2); почему расходятся — не разбирали, показаны обе как есть. Вентилятор «n/a» — датчика вентилятора на этой плате нет.",
+      "description": "Текстовые значения SNMP-модуль отдаёт не телом метрики, а лейблом с тем же именем (сама метрика при этом равна 1), поэтому в таблице это колонки-лейблы — тот же приём, что в «Инвентаре интерфейсов» выше. Показательна именно колонка-лейбл, а не значение текстовой метрики, поэтому Value #A и Value #D (всегда 1) из таблицы исключены. Запросы свёрнуты sum by по ключу склейки — зачем, описано в «Инвентаре интерфейсов». Версия из mtxrFirmwareVersion (на замере 7.19.6) не совпадает с версией раздела в соседней таблице (RouterOS v7.22.2); почему расходятся — не разбирали, показаны обе как есть. Вентилятор «n/a» — датчика вентилятора на этой плате нет.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
@@ -1318,28 +1318,28 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "mtxrBoardName{device=\"router\",job=\"snmp_mikrotik_system\"}",
+          "expr": "sum by (device, mtxrBoardName) (mtxrBoardName{device=\"router\",job=\"snmp_mikrotik_system\"})",
           "instant": true,
           "format": "table",
           "legendFormat": ""
         },
         {
           "refId": "B",
-          "expr": "mtxrFirmwareVersion{device=\"router\",job=\"snmp_mikrotik_system\"}",
+          "expr": "sum by (device, mtxrFirmwareVersion) (mtxrFirmwareVersion{device=\"router\",job=\"snmp_mikrotik_system\"})",
           "instant": true,
           "format": "table",
           "legendFormat": ""
         },
         {
           "refId": "C",
-          "expr": "mtxrLicLevel{device=\"router\",job=\"snmp_mikrotik_system\"}",
+          "expr": "sum by (device) (mtxrLicLevel{device=\"router\",job=\"snmp_mikrotik_system\"})",
           "instant": true,
           "format": "table",
           "legendFormat": ""
         },
         {
           "refId": "D",
-          "expr": "mtxrHlActiveFan{device=\"router\",job=\"snmp_mikrotik_system\"}",
+          "expr": "sum by (device, mtxrHlActiveFan) (mtxrHlActiveFan{device=\"router\",job=\"snmp_mikrotik_system\"})",
           "instant": true,
           "format": "table",
           "legendFormat": ""
@@ -1370,7 +1370,9 @@
               "instance": true,
               "job": true,
               "role": true,
-              "stack": true
+              "stack": true,
+              "Value #A": true,
+              "Value #D": true
             },
             "renameByName": {
               "mtxrBoardName": "Плата",
@@ -1386,7 +1388,7 @@
       "id": 27,
       "type": "table",
       "title": "Разделы прошивки",
-      "description": "Таблица разделов mtxrPartition*. «Активен» — раздел, помеченный текущим, «Загружен» — тот, с которого система работает; на этом роутере раздел один (part0). Колонка «Размер»: MIB отдаёт число без единиц, на устройстве это 128 — единицу документально не подтверждали, поэтому значение показываем как есть, без перевода.",
+      "description": "Таблица разделов mtxrPartition*. «Активен» — раздел, помеченный текущим, «Загружен» — тот, с которого система работает; на этом роутере раздел один (part0). Колонка «Размер»: MIB отдаёт число без единиц, на устройстве это 128 — единицу документально не подтверждали, поэтому значение показываем как есть, без перевода. Запросы свёрнуты sum by по имени раздела — зачем, описано в «Инвентаре интерфейсов».",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
@@ -1482,28 +1484,28 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "mtxrPartitionActive{device=\"router\",job=\"snmp_mikrotik_system\"}",
+          "expr": "sum by (mtxrPartitionName) (mtxrPartitionActive{device=\"router\",job=\"snmp_mikrotik_system\"})",
           "instant": true,
           "format": "table",
           "legendFormat": ""
         },
         {
           "refId": "B",
-          "expr": "mtxrPartitionRunning{device=\"router\",job=\"snmp_mikrotik_system\"}",
+          "expr": "sum by (mtxrPartitionName) (mtxrPartitionRunning{device=\"router\",job=\"snmp_mikrotik_system\"})",
           "instant": true,
           "format": "table",
           "legendFormat": ""
         },
         {
           "refId": "C",
-          "expr": "mtxrPartitionVersion{device=\"router\",job=\"snmp_mikrotik_system\"}",
+          "expr": "sum by (mtxrPartitionName, mtxrPartitionVersion) (mtxrPartitionVersion{device=\"router\",job=\"snmp_mikrotik_system\"})",
           "instant": true,
           "format": "table",
           "legendFormat": ""
         },
         {
           "refId": "D",
-          "expr": "mtxrPartitionSize{device=\"router\",job=\"snmp_mikrotik_system\"}",
+          "expr": "sum by (mtxrPartitionName) (mtxrPartitionSize{device=\"router\",job=\"snmp_mikrotik_system\"})",
           "instant": true,
           "format": "table",
           "legendFormat": ""
@@ -1543,7 +1545,7 @@
               "mtxrPartitionVersion": "Версия на разделе",
               "Value #A": "Активен",
               "Value #B": "Загружен",
-              "mtxrPartitionSize": "Размер"
+              "Value #D": "Размер"
             }
           }
         }
