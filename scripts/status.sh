@@ -156,23 +156,38 @@ echo "=== расхождение репозитория и установлен�
 # контейнеры работают со старыми сетями, лимитами и ретеншеном, оставаясь active:
 # systemd не знает, что в репозитории что-то изменилось.
 tmp="$(mktemp -d)"
+# «Суть» манифеста — строки без комментариев и пустых строк. Различие только в комментариях
+# (так было с lan-access.network после 38dbd43: правка убирала адрес хоста из текста
+# объяснения, а не из [Network]) юнит не меняет, и рестартить из-за него контейнер или
+# пересоздавать сеть — значит гонять стенд впустую. Такой случай печатается отдельно.
+strip_manifest() { sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' "$1"; }
 if bash "$REPO_DIR/scripts/render.sh" "$tmp" >/dev/null 2>&1; then
-  drift=0
+  drift=0; real_drift=0
   for f in "$tmp"/*.network "$tmp"/*.container; do
     b="$(basename "$f")"
     if [ ! -f "$QUADLET_DIR/$b" ]; then
-      printf '  не установлен: %s\n' "$b"; drift=1
+      printf '  не установлен: %s\n' "$b"; drift=1; real_drift=1
     elif ! cmp -s "$f" "$QUADLET_DIR/$b"; then
-      printf '  устарел: %s\n' "$b"; drift=1
+      # точки в начале имени не ловятся глобами выше — служебные файлы сравнения
+      strip_manifest "$f" > "$tmp/.new"; strip_manifest "$QUADLET_DIR/$b" > "$tmp/.old"
+      if cmp -s "$tmp/.new" "$tmp/.old"; then
+        printf '  устарел комментариями: %s — содержимое юнита то же\n' "$b"; drift=1
+      else
+        printf '  устарел: %s\n' "$b"; drift=1; real_drift=1
+      fi
     fi
   done
   for f in "$QUADLET_DIR"/*.network "$QUADLET_DIR"/*.container; do
     [ -e "$f" ] || continue
     b="$(basename "$f")"
-    [ -f "$tmp/$b" ] || { printf '  лишний (нет в репозитории): %s\n' "$b"; drift=1; }
+    [ -f "$tmp/$b" ] || { printf '  лишний (нет в репозитории): %s\n' "$b"; drift=1; real_drift=1; }
   done
   if [ "$drift" -eq 0 ]; then
     echo "  (расхождений нет)"
+  elif [ "$real_drift" -eq 0 ]; then
+    echo "  → bash scripts/render.sh $QUADLET_DIR && systemctl --user daemon-reload"
+    echo "    рестарт юнитов не нужен: в манифестах изменились только комментарии,"
+    echo "    под [Container]/[Network] подставлено то же самое"
   else
     echo "  → bash scripts/render.sh $QUADLET_DIR && systemctl --user daemon-reload && рестарт изменённых юнитов"
   fi
