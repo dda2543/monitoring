@@ -116,6 +116,24 @@ function publishedBase(map, name, containerPort, proto = 'tcp') {
   return { url: `http://${host}:${p.hostPort}`, bind: p.bind, hostPort: p.hostPort, host };
 }
 
+// Почему публикации нет. Карта строится по `podman ps`, то есть по ЗАПУЩЕННЫМ контейнерам,
+// и три разных отказа выглядят в ней одинаково: контейнера нет вовсе, контейнер есть, но
+// не запущен, и «запускается, но порт не опубликован». Чинят их в разных местах, поэтому
+// про причину спрашиваем у podman, а не угадываем по адресу в host.env.
+// Повод — прогон 2026-12-25: стенд не поднялся из-за отсутствующего секрета, а строка
+// «порт VM не опубликован (VM_WRITE_ADDR пуст?)» уводила искать в host.env то, что там
+// как раз было в порядке.
+function missingPublication(name, containerPort, proto = 'tcp') {
+  let status;
+  try {
+    status = sh(['inspect', '--format', '{{.State.Status}}', name]);
+  } catch {
+    return `контейнер «${name}» не существует — стенд не установлен или юнит не поднят (bash scripts/status.sh)`;
+  }
+  if (status !== 'running') return `контейнер «${name}» в состоянии «${status}» — публикаций у не запущенного контейнера нет по определению`;
+  return `порт ${containerPort}${proto === 'udp' ? '/udp' : ''} не опубликован — адрес публикации пуст или не совпадает (host.env)`;
+}
+
 for (const c of CHECKS) {
   try {
     const state = sh(['inspect', '--format', '{{.State.Status}}', c.name]);
@@ -138,7 +156,7 @@ try {
 // Grafana — дашборд, опубликован на адрес из GRAFANA_BIND_ADDR.
 const g = publishedBase(published, 'grafana', 3000);
 if (!g) {
-  record('grafana', 'grafana:3000', false, 'порт Grafana не опубликован');
+  record('grafana', 'grafana:3000', false, missingPublication('grafana', 3000));
 } else {
   try {
     const res = await fetch(`${g.url}/api/health`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
@@ -155,7 +173,7 @@ if (!g) {
 //    monitoring_smoke_write_check (одна серия, старуется по ретеншену).
 const vm = publishedBase(published, 'victoria-metrics', 8428);
 if (!vm) {
-  record('vm write', 'victoria-metrics:8428', false, 'порт VM не опубликован (VM_WRITE_ADDR пуст?)');
+  record('vm write', 'victoria-metrics:8428', false, missingPublication('victoria-metrics', 8428));
 } else {
   try {
     const r = await fetch(`${vm.url}/api/v1/write`, { method: 'POST', body: '', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
@@ -183,7 +201,7 @@ if (!vm) {
 // источников логов в стенде пока нет, и 200 с пустым ответом ничего не доказывает.
 const vl = publishedBase(published, 'victorialogs', 9428);
 if (!vl) {
-  record('vlogs health', 'victorialogs:9428', false, 'порт VL не опубликован (VLOGS_QUERY_ADDR пуст?)');
+  record('vlogs health', 'victorialogs:9428', false, missingPublication('victorialogs', 9428));
 } else {
   try {
     const res = await fetch(`${vl.url}/health`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
@@ -207,7 +225,7 @@ if (!vl) {
 // (у логов ретеншен VLOGS_RETENTION), это осознанно — как sentinel-метрика в VM.
 const syslogPub = publishedBase(published, 'victorialogs', 6514, 'udp');
 if (!syslogPub) {
-  record('vlogs syslog', 'victorialogs:6514/udp', false, 'syslog-порт не опубликован (VLOGS_SYSLOG_ADDR пуст?)');
+  record('vlogs syslog', 'victorialogs:6514/udp', false, missingPublication('victorialogs', 6514, 'udp'));
 } else if (!vl) {
   record('vlogs syslog', 'victorialogs:6514/udp', false, 'нечем прочитать результат: порт запросов VL не опубликован');
 } else {
