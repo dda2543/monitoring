@@ -602,7 +602,7 @@ RFC3164 с PRI, hostname и меткой времени:
 | контейнер коллектора | `deploy/podman/snmp-exporter.container` — `snmp-exporter:9116`, порт не публикуется |
 | доступ в LAN | `deploy/podman/lan-access.network` — не-internal, только этот контейнер |
 | доступ (community) | podman-секрет `snmp_config`, файла в репозитории нет; шаблон — `config/snmp/snmp-auths.example.yaml` |
-| форма запроса | `config/vm/scrape.yml`, job `snmp_mikrotik` |
+| форма запроса | `config/vm/scrape.yml`: job `snmp_mikrotik` (интерфейсы, модуль `if_mib`, 30 с) и job `snmp_mikrotik_system` (система, модуль `mikrotik`, 5 мин) |
 | адреса устройств | `config/vm/targets/*.json` (в `.gitignore`), приезжают `file_sd` |
 
 ### 1. Конфиг коллектора — делает человек, один раз
@@ -626,15 +626,25 @@ podman run --rm --entrypoint cat "$IMG" /etc/snmp_exporter/snmp.yml > /tmp/snmp-
 node scripts/snmp-config.mjs --list /tmp/snmp-full.yml | head    # какие модули тут вообще есть
 
 cp config/snmp/snmp-auths.example.yaml ~/snmp-auths.yml          # и вписать свою community
-node scripts/snmp-config.mjs --in /tmp/snmp-full.yml --modules if_mib \
+node scripts/snmp-config.mjs --in /tmp/snmp-full.yml --modules if_mib,mikrotik \
      --auths ~/snmp-auths.yml --out ~/snmp.yml
-podman secret create snmp_config ~/snmp.yml
+# секрет не дополняют, а перезаписывают: podman не умеет «добавить модуль», только rm + create
+# (сбой create тоже оставляет имя занятым — «secret data must be larger than 0…» из
+# несуществующего файла не откатывается, следующий create падает «secret name in use»)
+podman secret rm snmp_config && podman secret create snmp_config ~/snmp.yml
+systemctl --user restart snmp-exporter.service
 ```
 
 `--modules` — тот самый момент, где проверяется правда, а не ожидание: если модуля в этой
 версии нет, скрипт падает со списком существующих, вместо того чтобы отдать коллектор,
 который молча вернёт пустоту. Имя доступа (`routeros`) — то, что передаёт `scrape.yml`
 параметром `auth=`; меняете его — правьте и там.
+
+Модуль в секрете и job в `scrape.yml` — две половины одного включения, и порядок у них
+такой: **сначала секрет, потом `git pull`**. Наоборот получается видимая, но ложная
+авария: job с `module=mikrotik`, которого в конфиге коллектора ещё нет, даёт `up=0` и
+ошибку «module not found» в журнале экспортёра, и со стороны это неотличимо от
+закрытого udp/161.
 
 Оба промежуточных файла остаются вне репозитория: community — credential, в публичном
 проекте её быть не должно (сам `config/snmp/snmp-auths.example.yaml` — трекаемый шаблон
@@ -696,6 +706,29 @@ podman exec grafana wget -qO- \
 count({job="snmp_mikrotik"})
 ```
 
+Системный обход (`snmp_mikrotik_system`) проверяют тем же порядком, но смотрят прежде
+всего на цену — он в разы шире интерфейсного:
+
+```bash
+# сколько метрик принёс обход дерева (адрес — из config/vm/targets/*.json)
+podman exec grafana wget -qO- \
+  'http://snmp-exporter:9116/snmp?target=<адрес>&module=mikrotik&auth=routeros&port=161' \
+  | grep -c '^mtxr'
+podman stats --no-stream snmp-exporter      # память: лимит 96m, у предела — модуль сужать
+```
+
+```
+up{job="snmp_mikrotik_system"}
+snmp_scrape_duration_seconds{job="snmp_mikrotik_system"}
+snmp_scrape_pdus_returned{job="snmp_mikrotik_system"}
+count({job="snmp_mikrotik_system"})
+```
+
+Полезное различие: если `up{job="snmp_mikrotik"}=1`, а `up{job="snmp_mikrotik_system"}=0`,
+дело не в доступе к роутеру — первый job доказывает, что доступ есть. Причина тогда в
+модуле: его нет в собранном секрете, либо обход не влез в `scrape_timeout`. Различает эти
+два случая журнал `snmp-exporter.service` («module not found» против таймаута).
+
 ### 4. Обязательства на хосте вместе с `lan-access`
 
 Эта сеть — второй (после `probe-egress`) выход стенда за пределы изоляции, и по
@@ -708,13 +741,15 @@ count({job="snmp_mikrotik"})
 Репозиторий не может это проверить офлайн (реестры закрыты, устройств из песочницы не
 видно) — подтверждается на хосте, по порядку:
 
-* влезает ли обход в `SNMP_EXPORTER_MEMORY_LIMIT` (по умолчанию 96m) — с `if_mib` вопрос
-  закрыт (обход маленький, см. замер ниже), но он станет открытым для `mikrotik`: ширина
-  вырастет с 741 PDU до всего дерева предприятия, и проверять это надо `podman stats` на
-  живом обходе, а не по размеру конфига;
-* как передавать коллектору два модуля одним обходом — запятой в `module=` или отдельным
-  job'ом. Проверяется первым же живым обходом с двумя модулями, а не по документации:
-  неверный вариант выглядит как «метрик меньше, чем ждали», а не как ошибка.
+* влезает ли обход `mikrotik` в `SNMP_EXPORTER_MEMORY_LIMIT` (по умолчанию 96m) и в
+  `scrape_timeout` 60s. С `if_mib` вопрос закрыт замером (741 PDU, 0,14 с), но
+  enterprise-дерево в разы шире: проверять `podman stats --no-stream snmp-exporter` и
+  `snmp_scrape_duration_seconds` на живом обходе, а не по размеру конфига;
+* что из `mtxrHl*` отдаёт конкретная модель. На платах без соответствующего датчика
+  строк в ответе просто нет, и пустая панель по температуре — штатное состояние такой
+  платы, а не отказ стенда (проверять по выводу обхода, а не по описанию модели);
+* ~~как передавать коллектору два модуля одним обходом~~ — снято решением про отдельный
+  job (2026-12-25). Вопрос вернётся, если однажды захотят вернуть один обход вместо двух.
 
 Подтверждено на хосте 2026-12-24: образ по пину подтягивается (`pull-images.sh`,
 архитектура amd64, пин совпал), quadlet 5.7.0 ключ `Secret=` знает
@@ -727,14 +762,28 @@ count({job="snmp_mikrotik"})
 шаблон: `timeout` и `retries` экспортёр не знает и на неизвестном поле не стартует, а не
 игнорирует («field timeout not found in type config.plain») — в шаблоне их больше нет,
 длительность обхода ограничивают `scrape_timeout` job'а в `config/vm/scrape.yml`.
-`mikrotik` — enterprise-набор RouterOS, в `scrape.yml` его пока нет. Снят из встроенного
-`snmp.yml` образа и описан честно: **417 метрик**, обход колонки `ifName`
-(`1.3.6.1.2.1.31.1.1.1.1`) и **всего дерева `1.4.1.14988` целиком** — от таблиц
-беспроводных клиентов (`mtxrWlStat*`, `mtxrWlRtab*`, `mtxrWlAp*`) до датчиков. Столько в
-обход вслепую не берут: решение владельца 2026-12-25 — сначала посмотреть, что он несёт.
-Добавляют тем же порядком, что и `if_mib` (модуль в `--modules` при сборке секрета и в
-`params.module` job'а), и в тот же прогон проверяют два вопроса из списка выше — как
-передать коллектору два модуля и какой ценой этот обход обходится.
+`mikrotik` — enterprise-набор RouterOS, снят из встроенного `snmp.yml` образа и описан
+честно: **417 метрик**, обход колонки `ifName` (`1.3.6.1.2.1.31.1.1.1.1`) и **всего дерева
+`1.4.1.14988`**. Что в нём есть: датчики `mtxrHl*` (температуры процессора, платы и
+выносного датчика, напряжения 3.3/5/12 и входное, мощность, ток, частота процессора,
+вентиляторы, состояние основного и резервного питания), таблица conntrack `mtxrCt*`
+(всего, IPv4, IPv6), очереди `mtxrQueueSimple*` и `mtxrQueueTree*` (байты, пакеты, дропы),
+детальные счётчики интерфейсов `mtxrInterfaceStats*` (раскладки по размерам кадров,
+`RxFCSError`, `RxDrop`, `TxCollision`, `LinkDowns`, паузы), `mtxrDHCPLeaseCount`, слоты
+системы `mtxrPartition*`, лицензии и прошивка, IPsec `mtxrIkeSA*`, соседи
+`mtxrNeighbor*`, PoE `mtxrPOE*`, SFP `mtxrOptical*`, сотовые модули и беспроводные
+клиенты.
+
+Чего в нём **нет** — и это не «мы не доглядели»: загрузки процессора и памяти в модуле нет
+ни под каким именем (нет ни `mtxrSystemResource*`, ни `hrProcessorLoad` — HOST-RESOURCES
+модуль не обходит). Панелей «CPU» и «RAM» по SNMP не будет, пока не соберёте отдельный
+модуль под `1.3.6.1.2.1.25.3.3.1.2` и пока RouterOS на него отвечает.
+
+Решение владельца 2026-12-25 — брать, но **отдельным job'ом** `snmp_mikrotik_system` с
+интервалом 5 мин, а не вторым модулем в `snmp_mikrotik`: глобальные 30 с годятся для
+741 PDU обхода `if_mib` и не годятся для всего enterprise-дерева, а два job'а дают два
+разных `up` — «читаются интерфейсы» и «читается система» — вместо одного общего отказа.
+Побочный эффект: вопрос «два модуля одним обходом» из списка выше становится не нужен.
 
 Подтверждено на роутере 2026-12-25: `/snmp print` → `enabled: yes`; `public` включена,
 `read-access=yes`, источник — адрес хоста мониторинга (`/32`, как и требует masquerade);

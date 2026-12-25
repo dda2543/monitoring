@@ -130,6 +130,61 @@ scrape_configs:
       - target_label: __address__
         replacement: "snmp-exporter:9116"
 
+  # --- второй обход того же устройства: система RouterOS (решение владельца 2026-12-25) ---
+  # Отдельный job, а не второй модуль в snmp_mikrotik. Обе причины — про цену, не про стиль.
+  #
+  #   1. интервал. Глобальный scrape_interval — 30 с, и для if_mib он верен (обход стоит
+  #      741 PDU и 0,14 с, замер 2026-12-25). Модуль mikrotik — 417 метрик и обход всего
+  #      дерева 1.4.1.14988: датчики, conntrack, таблицы очередей, беспроводные клиенты,
+  #      IPsec. Гонять это каждые 30 с — значит платить роутеру за данные, которые
+  #      меняются минутами.
+  #   2. отказ. Два job'а — два up: «читаются интерфейсы» и «читается система» — разные
+  #      неисправности, и упавший обход не должен прятать соседний.
+  #
+  # Побочный эффект: не надо выяснять, понимает ли коллектор module=a,b одним обходом
+  # (вопрос открыт и не мешает).
+  #
+  # Цели — те же файлы file_sd, те же labels.device: дашборд json/devices/router.json
+  # фильтрует по device= и job'ы не различает, а различает их панели, когда нужно
+  # (snmp_scrape_* несут лейбл module).
+  #
+  # ЧТО в этом модуле есть — важно, потому что панели строятся по снятому списку, а не по
+  # ожиданиям (срез встроенного snmp.yml v0.31, 2026-12-25): датчики mtxrHl* (температуры
+  # CPU/платы/датчика, напряжения 3.3/5/12 и входное, мощность, ток, частота процессора,
+  # вентиляторы, состояние основного и резервного питания), conntrack mtxrCt*, простые и
+  # древовидные очереди mtxrQueue*, детальные счётчики интерфейсов mtxrInterfaceStats*
+  # (в том числе LinkDowns и паузы), аренд DHCP, слоты системы mtxrPartition*, лицензии и
+  # прошивка, IPsec mtxrIkeSA*, соседи mtxrNeighbor*, PoE mtxrPOE*, SFP mtxrOptical*,
+  # сотовые модули mtxrLTEModem*/mtxrWirelessModem*, беспроводные клиенты.
+  #
+  # ЧЕГО в модуле НЕТ — и это не «ещё не сняли»: загрузки процессора и памяти в mikrotik
+  # нет ни под каким именем (нет mtxrSystemResource*, нет hrProcessorLoad — HOST-RESOURCES
+  # модуль не обходит). Панелей «CPU» и «RAM» по SNMP у нас не будет, пока не появится
+  # отдельный модуль с hrProcessorLoad и ответ RouterOS на него.
+  - job_name: snmp_mikrotik_system
+    metrics_path: /snmp
+    params:
+      module: ["mikrotik"]
+      auth: ["routeros"]
+      port: ["161"]
+    # Датчики и conntrack меняются минутами: 5m — компромисс между разрешением и ценой
+    # широкого обхода для роутера и для коллектора (лимит памяти у того 96m).
+    scrape_interval: 5m
+    # Больше, чем у if_mib-обхода: дерево шире и обязан успеть. Таймаут в auths v0.31 не
+    # задаётся (на неизвестном поле экспортёр не стартует), поэтому потолок ставится здесь,
+    # а факт читается из snmp_scrape_duration_seconds этой же цели.
+    scrape_timeout: 60s
+    file_sd_configs:
+      - files:
+          - /etc/vm/targets/*.json
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: "snmp-exporter:9116"
+
   # --- шаблон следующего проекта (выключен) ---
   # Правила включения: цель вписана сюда, её хост — в deploy/allowed-targets.local.txt,
   # маршрут к цели получен (для blackbox — probe-egress; прочие адреса он не трогает).

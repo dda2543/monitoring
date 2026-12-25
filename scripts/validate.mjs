@@ -474,6 +474,12 @@ const modules = existsSync(bbFile) ? blackboxModules(bbFile) : new Set();
 if (!modules.size) err('config/blackbox/blackbox.yml', 'не найдено ни одного модуля');
 if (existsSync(bbFile)) checkBlackboxKeys(bbFile);
 
+// Модули коллектора, чьё наличие в этой версии подтверждено на хосте: список печатает сам
+// snmp-exporter — `node scripts/snmp-config.mjs --list /tmp/snmp-full.yml` (замер
+// 2026-12-25, v0.31.0: if_mib и mikrotik есть, собранный конфиг — 34 549 байт). Офлайн их
+// не увидеть: snmp.yml лежит внутри образа и дособирается на хосте.
+const SNMP_MODULES_CONFIRMED = new Set(['if_mib', 'mikrotik']);
+
 const scrapeFile = path.join(ROOT, 'config/vm/scrape.yml');
 if (existsSync(scrapeFile)) {
   checkVmScrapeKeys(scrapeFile);
@@ -486,6 +492,7 @@ if (existsSync(scrapeFile)) {
     // Офлайн не проверить: snmp.yml лежит внутри образа коллектора и собирается на хосте.
     // Предупреждение здесь затем, чтобы «No data» по несуществующему модулю не выглядело
     // исправной панелью — список модулей печатает сам коллектор (README, «Метрики…»).
+    if (SNMP_MODULES_CONFIRMED.has(m.name)) continue;
     warn(rel(scrapeFile), `строка ${m.line}: module=${m.name} относится не к blackbox (metrics_path не /probe) — есть ли такой модуль у коллектора сверяйте на хосте`);
   }
   for (const t of targets) {
