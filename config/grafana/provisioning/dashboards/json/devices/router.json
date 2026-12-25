@@ -6,14 +6,15 @@
   "refresh": "1m",
   "tags": [
     "monitoring",
-    "snmp"
+    "snmp",
+    "logs"
   ],
   "time": {
     "from": "now-6h",
     "to": "now"
   },
   "timezone": "",
-  "title": "Устройство: роутер (SNMP)",
+  "title": "Устройство: роутер",
   "uid": "router",
   "panels": [
     {
@@ -1829,6 +1830,300 @@
           "legendFormat": "scrape_timeout"
         }
       ]
+    },
+    {
+      "id": 31,
+      "type": "row",
+      "title": "Логи (syslog)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 71
+      },
+      "panels": []
+    },
+    {
+      "id": 32,
+      "type": "stat",
+      "title": "Найдено строк",
+      "description": "Сколько строк пропускает текущий фильтр — поле «Поиск по логам» и «Уровень» вверху дашборда — за выбранное окно. Ноль здесь не отказ стенда: у устройства с узким набором тем поток штатно единицы строк в сутки. Кто шлёт и когда в последний раз — `node scripts/vl-tail.mjs --senders --since 7d`.",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victorialogs"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 72
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(${log_q:raw}) AND (${log_level:raw}) | stats count() as n",
+          "queryType": "stats"
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "type": "stat",
+      "title": "Ошибок",
+      "description": "Среди найденного — строки с `level=error`. Уровень именно полем, а не словом в тексте: он приехал из PRI формата syslog (README, «Формат, где идентификатор есть»). Искать уровень словом `error` в тексте нельзя: в отладочном dns-потоке строки вида «QUERY … no error» дают ложное попадание на каждую строку.",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victorialogs"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 76
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(${log_q:raw}) AND level:error | stats count() as n",
+          "queryType": "stats"
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "type": "bargauge",
+      "title": "Процессы и подсистемы",
+      "description": "Кто в устройстве пишет лог. Имя берётся из `coalesce(proc_id, app_name)`, и одним полем тут не обойтись: у RouterOS первое слово тега RFC3164 уезжает в `app_name` (log, nat, item, filter, RU), а `proc_id` приезжает только у части сообщений — на замер 2026-12-25 это 5 строк adlist из 16 строк роутера. Панель, отфильтрованная по `proc_id:*`, молча теряет 11 строк из 16 и выглядит исправной. Запрос прогнан на `stats_query` — том эндпоинте, с которого читает плагин (голый `coalesce` без фильтра слева этот эндпоинт отвергает, поэтому `(*) AND …` обязателен).",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victorialogs"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 4,
+        "y": 72
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "displayName": "${__field.labels.proc}",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(${log_q:raw}) AND (${log_level:raw}) AND (proc_id:* OR app_name:*) | coalesce(proc_id, app_name) as proc | stats by (proc) count() as n | sort by (n) desc | limit 10",
+          "queryType": "stats"
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "type": "timeseries",
+      "title": "События по уровню",
+      "description": "Число строк по уровням внутри окна. У строк без уровня (темы, приехавшие до включения формата с PRI) подпись серии пустая — это не сломанная легенда, а честное «уровня нет». Шкала оставлена линейной: логарифм нужен только в дни, когда включена отладочная тема и один её всплеск перекрывает всё полезное; тогда проще сузить окно.",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victorialogs"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 72
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 60,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(${log_q:raw}) AND (${log_level:raw}) | stats by (level) count() as n",
+          "queryType": "statsRange"
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "type": "logs",
+      "title": "Найденные строки",
+      "description": "Содержимое: строки, прошедшие фильтр, новые сверху, не больше 500. Тип запроса — Raw Logs (`queryType: instant`): поток строк умеет отдавать только он; `hits` ставить нельзя — это служебный тип гистограммы объёма, панель с ним не отправляет запроса и выглядит исправной и пустой.\n\n`_time` у syslog-отправителя зависит от формата: с PRI (remote-log-format=syslog) время читается из строки, без него — это момент приёма (README, «Что приезжает из remote-log-format=default»).",
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "victorialogs"
+      },
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 80
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(${log_q:raw}) AND (${log_level:raw}) | sort by (_time) desc | limit 500",
+          "queryType": "instant"
+        }
+      ]
     }
-  ]
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "log_q",
+        "type": "textbox",
+        "label": "Поиск по логам",
+        "hide": 0,
+        "query": "*",
+        "current": {
+          "selected": false,
+          "text": "*",
+          "value": "*"
+        }
+      },
+      {
+        "name": "log_level",
+        "type": "custom",
+        "label": "Уровень",
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "query": "Все:*,Ошибки:level:error,Предупреждения:level:warning,Информация:level:info",
+        "options": [
+          {
+            "text": "Все",
+            "value": "*",
+            "selected": true
+          },
+          {
+            "text": "Ошибки",
+            "value": "level:error",
+            "selected": false
+          },
+          {
+            "text": "Предупреждения",
+            "value": "level:warning",
+            "selected": false
+          },
+          {
+            "text": "Информация",
+            "value": "level:info",
+            "selected": false
+          }
+        ],
+        "current": {
+          "selected": true,
+          "text": "Все",
+          "value": "*"
+        }
+      }
+    ]
+  }
 }
