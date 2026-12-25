@@ -32,6 +32,32 @@ const FULL = [
   '',
 ].join('\n');
 
+// Модуль с повторным именем метрики — ровно то, что приехало из встроенного snmp.yml
+// v0.31.0 на RouterOS: mtxrCtTotalEntries определена дважды, и из-за этого обход всего
+// модуля отвечает 500 (замер 2026-12-25). Третья запись стоит последней, чтобы проверка
+// задела и границу записи: «lookups» обязан уехать вместе с ней, а «max_repetitions» —
+// остаться.
+const DUP = [
+  'modules:',
+  '  mikrotik:',
+  '    walk:',
+  '    - 1.3.6.1.4.1.14988',
+  '    metrics:',
+  '    - name: mtxrCtTotalEntries',
+  '      oid: 1.3.6.1.4.1.14988.1.3.1.0',
+  '      type: counter',
+  '    - name: mtxrCtIpv4Entries',
+  '      oid: 1.3.6.1.4.1.14988.1.3.2.0',
+  '      type: counter',
+  '    - name: mtxrCtTotalEntries',
+  '      oid: 1.3.6.1.4.1.14988.1.3.3.0',
+  '      type: counter',
+  '      lookups:',
+  '      - source_indexes: [mtxrCtIndex]',
+  '    max_repetitions: 20',
+  '',
+].join('\n');
+
 const AUTHS = [
   '# комментарий-пояснение, он в результат не попадает',
   'auths:',
@@ -47,7 +73,7 @@ test('moduleNames видит модули верхнего уровня и не 
 });
 
 test('buildConfig берёт auths из нашего файла, а модули — из встроенного', () => {
-  const out = buildConfig({ fullText: FULL, authsText: AUTHS, modules: ['if_mib'] });
+  const { text: out } = buildConfig({ fullText: FULL, authsText: AUTHS, modules: ['if_mib'] });
   assert.match(out, /community: "s3cret-value"/);
   assert.match(out, /routeros:/);
   assert.match(out, /oid: 1\.3\.6\.1\.2\.1\.2\.2\.1\.10/);
@@ -59,7 +85,7 @@ test('buildConfig берёт auths из нашего файла, а модули
 });
 
 test('несколько модулей сохраняются по порядку и целиком', () => {
-  const out = buildConfig({ fullText: FULL, authsText: AUTHS, modules: ['system', 'if_mib'] });
+  const { text: out } = buildConfig({ fullText: FULL, authsText: AUTHS, modules: ['system', 'if_mib'] });
   assert.ok(out.indexOf('  system:') < out.indexOf('  if_mib:'), 'порядок — как в --modules');
   assert.match(out, /- 1\.3\.6\.1\.2\.1\.1/);
   assert.match(out, /- 1\.3\.6\.1\.2\.1\.2/);
@@ -96,4 +122,43 @@ test('размер выше лимита podman — ошибка до созда
     () => buildConfig({ fullText: big, authsText: AUTHS, modules: ['huge'] }),
     /больше лимита podman-секрета/
   );
+});
+
+test('повторное имя метрики в модуле убирается: с ним экспортёр не отдаёт ничего', () => {
+  const { text, removed } = buildConfig({ fullText: DUP, authsText: AUTHS, modules: ['mikrotik'] });
+  assert.equal((text.match(/- name: mtxrCtTotalEntries/g) || []).length, 1, 'остаётся первая запись');
+  assert.match(text, /mtxrCtIpv4Entries/, 'соседние метрики не задеты');
+  assert.ok(removed.some((r) => r.metric === 'mtxrCtTotalEntries' && /дубликат/.test(r.reason)),
+    'убранное напечатано, а не потеряно молча');
+  // граница записи: вложенные строки удалённой метрики уехали вместе с ней…
+  assert.doesNotMatch(text, /1\.3\.6\.1\.4\.1\.14988\.1\.3\.3\.0/);
+  assert.doesNotMatch(text, /mtxrCtIndex/);
+  // …а ключ модуля, идущий после списка metrics, остался
+  assert.match(text, /max_repetitions: 20/);
+});
+
+test('--drop убирает метрику по имени — когда запись одна, а обход ломает она', () => {
+  const { text, removed } = buildConfig({
+    fullText: DUP, authsText: AUTHS, modules: ['mikrotik'], drop: ['mtxrCtIpv4Entries'],
+  });
+  assert.doesNotMatch(text, /mtxrCtIpv4Entries/);
+  assert.ok(removed.some((r) => r.metric === 'mtxrCtIpv4Entries' && /--drop/.test(r.reason)));
+});
+
+test('одно имя в двух модулях — не дубликат: один обход читает один модуль', () => {
+  const two = [
+    'modules:',
+    '  a:',
+    '    metrics:',
+    '    - name: same',
+    '      oid: 1.1',
+    '  b:',
+    '    metrics:',
+    '    - name: same',
+    '      oid: 2.2',
+    '',
+  ].join('\n');
+  const { text, removed } = buildConfig({ fullText: two, authsText: AUTHS, modules: ['a', 'b'] });
+  assert.equal(removed.length, 0);
+  assert.equal((text.match(/- name: same/g) || []).length, 2);
 });

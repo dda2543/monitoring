@@ -22,6 +22,11 @@
 //
 // --list печатает имена модулей — это и есть проверка «есть ли if_mib/mikrotik у этой
 // версии», а не предположение по документации.
+//
+// Из модулей перед записью вычищаются метрики, из-за которых экспортёр не отдаёт ничего
+// целиком: повторные имена внутри модуля (автоматически) и названные в --drop (вручную).
+// Всё убранное печатается в stdout — молча потерянная метрика потом ищется как «панель
+// пустая». Подробности и замер — у pruneModule.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -33,6 +38,9 @@ const TOP_KEY = /^([A-Za-z_][A-Za-z0-9_.-]*):/;
 // Ключ второго уровня — ровно два пробела и сразу символ не-пробел: вложенные (4+) не
 // попадают, и это единственное, на чём стоит разбор модулей.
 const SUB_KEY = /^  ([^\s][^:]*):/;
+// Запись списка metrics: «- name: <имя>». Отступ берётся из самого файла (в генераторе
+// snmp.yml это шесть пробелов), а не предполагается: на нём держится граница записи.
+const METRIC_ITEM = /^(\s*)- name: (\S+)\s*$/;
 
 // Разбить текст на блоки верхнего уровня. Строки до первого ключа (шапка-комментарий)
 // отбрасываются: в выходном файле своя шапка.
@@ -73,8 +81,64 @@ export function moduleNames(fullText) {
   return subBlocks(block.lines).map((b) => b.name);
 }
 
+// Вычистить из модуля метрики, из-за которых snmp_exporter не отдаёт НИЧЕГО.
+//
+// Причина не в устройстве, а в реестре экспортёра: он собирает ответ в Prometheus-реестр,
+// а тот не принимает две метрики с одним именем и одним набором лейблов. Сгенерированный
+// модуль такое содержит — и тогда обход всего дерева отвечает 500 целиком, а не одной
+// метрикой. Замер 2026-12-25, v0.31.0 + RouterOS: «collected metric "mtxrCtTotalEntries"
+// … was collected before with the same name and label values», две таких записи роняли
+// все 417 метрик модуля `mikrotik`, и в базу не попадал ни одной.
+//
+// Два основания убрать запись:
+//   1. дубликат имени внутри модуля — остаётся первая по порядку запись (детерминированно,
+//      а не «какая больше нравится»);
+//   2. имя указано в drop — когда запись одна, но метрика на этом устройстве всё равно
+//      ломает обход (например, таблица без индексов: строки дают одно имя без лейблов).
+//
+// Убирается запись целиком, от «- name:» до следующей записи того же списка или ключа
+// меньшего отступа — иначе от метрики остались бы висящие «oid:»/«type:» соседям.
+function pruneModule(moduleName, lines, drop, removed) {
+  const items = [];
+  lines.forEach((line, i) => {
+    const m = line.match(METRIC_ITEM);
+    if (m) items.push({ i, name: m[2], indent: m[1].length });
+  });
+  if (!items.length) return lines;
+
+  const endOf = (k) => {
+    if (k + 1 < items.length) return items[k + 1].i;
+    const indent = items[k].indent;
+    for (let j = items[k].i + 1; j < lines.length; j++) {
+      if (!lines[j].trim()) continue;
+      if (lines[j].match(/^\s*/)[0].length <= indent) return j;
+    }
+    return lines.length;
+  };
+
+  const dropSet = new Set(drop);
+  const seen = new Set();
+  const cut = [];
+  for (const [k, it] of items.entries()) {
+    const reason = dropSet.has(it.name) ? 'указана в --drop'
+      : seen.has(it.name) ? 'дубликат имени в модуле' : null;
+    if (reason) {
+      cut.push([it.i, endOf(k)]);
+      removed.push({ module: moduleName, metric: it.name, reason });
+    }
+    seen.add(it.name);
+  }
+  if (!cut.length) return lines;
+
+  const keep = new Array(lines.length).fill(true);
+  for (const [from, to] of cut) for (let i = from; i < to; i++) keep[i] = false;
+  return lines.filter((_, i) => keep[i]);
+}
+
 // Собрать итоговый файл: auths из authsText, модули — из fullText.
-export function buildConfig({ fullText, authsText, modules }) {
+// Возвращает { text, removed } — removed описывает всё, что вычищено из модулей: молча
+// терять метрики нельзя, их потом ищут как «почему панель пустая».
+export function buildConfig({ fullText, authsText, modules, drop = [] }) {
   if (!modules.length) throw new Error('не указан ни одного модуля: --modules a,b');
 
   const modsBlock = topLevelBlocks(fullText).find((b) => b.key === 'modules');
@@ -101,7 +165,8 @@ export function buildConfig({ fullText, authsText, modules }) {
     );
   }
 
-  const kept = modules.map((m) => available.find((a) => a.name === m).lines);
+  const removed = [];
+  const kept = modules.map((m) => pruneModule(m, available.find((a) => a.name === m).lines, drop, removed));
   const header = [
     '# Собрано scripts/snmp-config.mjs — руками не править: следующий прогон перезапишет.',
     '# Источник auths — config/snmp/snmp-auths.example.yaml, модулей — встроенный snmp.yml образа.',
@@ -122,7 +187,7 @@ export function buildConfig({ fullText, authsText, modules }) {
       'Меньше модулей: --modules перечисляет, что именно коллектору разрешено читать'
     );
   }
-  return out;
+  return { text: out, removed };
 }
 
 // ---------- CLI ----------
@@ -147,12 +212,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (!in_ || !auths || !out || !modules.length) {
       throw new Error('нужно: --in <полный snmp.yml> --modules a,b --auths <файл доступа> --out <результат> (или --list <файл>)');
     }
-    const text = buildConfig({
+    const drop = (opt('drop') || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const { text, removed } = buildConfig({
       fullText: readFileSync(in_, 'utf8'),
       authsText: readFileSync(auths, 'utf8'),
       modules,
+      drop,
     });
     writeFileSync(out, text);
+    // Что вычищено — печатается всегда: молча потерянная метрика ищется потом как
+    // «панель пустая», а не как «сборщик убрал дубликат».
+    for (const r of removed) console.log(`убрано: ${r.module}:${r.metric} — ${r.reason}`);
     console.log(`готово: ${out} (${Buffer.byteLength(text)} байт, модули: ${modules.join(', ')})`);
   } catch (e) {
     console.error(`ОШИБКА: ${e.message || e}`);
