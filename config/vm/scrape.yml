@@ -107,13 +107,21 @@ scrape_configs:
       module: ["if_mib"]
       auth: ["routeros"]
       port: ["161"]
-    # SNMP-обход медленнее HTTP-пробы: timeout и retries из auth суммируются, и глобальные
-    # 10s оборвали бы скрейп раньше, чем коллектор закончил обход.
+    # SNMP-обход медленнее HTTP-пробы: экспортёр делает несколько SNMP-запросов на обход со
+    # своим таймаутом по умолчанию (в auths v0.31 он не переопределяется — см. шапку
+    # config/snmp/snmp-auths.example.yaml), и глобальные 10s оборвали бы скрейп раньше,
+    # чем коллектор закончил обход.
     scrape_timeout: 25s
     file_sd_configs:
       - files:
           - /etc/vm/targets/*.json
-        refresh_interval: 5m
+        # refresh_interval здесь быть не может: это синтаксис Prometheus. VM разбирает
+        # свой FileSDConfig строго и на неизвестном ключе не игнорирует, а падает fatal
+        # при старте — проверено 2026-12-25 на v1.158.0: «field refresh_interval not
+        # found in type promscrape.FileSDConfig», контейнер умирает через секунду и
+        # systemd крутит краш-цикл. Интервал перечитки file_sd у VM глобальный —
+        # -promscrape.fileSDCheckInterval, по умолчанию 30 с: цели из config/vm/targets/
+        # видны быстрее, чем давало бы 5m, рестарт не нужен.
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
