@@ -514,6 +514,13 @@ const dsEntries = existsSync(dsFile) ? grafanaDatasources(dsFile) : [];
 // а его "id" (его и писать в type) victoriametrics-logs-datasource, и перепутать их легко.
 // Grafana на неизвестный тип не падает: datasource заводится и молча остаётся нездоровым.
 const KNOWN_DS_TYPES = new Set(['prometheus', 'victoriametrics-logs-datasource']);
+const LOGS_DS_TYPE = 'victoriametrics-logs-datasource';
+// Типы запроса плагина логов, которыми вправе пользоваться панель: соответствие
+// эндпоинтам и подписям редактора — README, «Какой queryType какой панели». `hits` тут
+// нет намеренно: им плагин сам строит гистограмму объёма (supportingQueryType), а панель
+// с ним не отправляет ни одного запроса и выглядит исправной, но пустой (проверено
+// глазами 2026-12-25 на json/stand/logs.json).
+const LOGS_QUERY_TYPES = new Set(['instant', 'stats', 'statsRange']);
 for (const ds of dsEntries) {
   if (ds.type && !KNOWN_DS_TYPES.has(ds.type)) {
     warn(rel(dsFile), `datasource «${ds.name}»: тип «${ds.type}» Grafana знает, только если плагин с таким "id" лежит в plugins/ (офлайн-установка, см. README)`);
@@ -744,6 +751,14 @@ function checkDashboards(dashDir, providers) {
       const dsType = panel.datasource?.type ?? 'prometheus';
       for (const t of panel.targets) {
         if (!t.expr || !String(t.expr).trim()) { warn(short, `${label}: пустой expr`); continue; }
+        if (dsType === LOGS_DS_TYPE) {
+          // Для панели логов тип запроса — не деталь, а условие того, что запрос вообще
+          // уйдёт: значение вне перечисления (или служебный hits) даёт пустую панель.
+          if (!LOGS_QUERY_TYPES.has(String(t.queryType))) {
+            err(short, `${label}: queryType «${t.queryType ?? 'не задан'}» — плагин логов знает для панелей только ${[...LOGS_QUERY_TYPES].join(', ')} (hits — его внутренний тип гистограммы объёма), см. README «VictoriaLogs в Grafana»`);
+          }
+          continue;
+        }
         if (dsType !== 'prometheus') continue;
         // Приёмник VM общий: в одной базе лежат серии стенда и чужих проектов. Запрос
         // без фильтра проекта выглядит исправным, но показывает чужие серии — поэтому
