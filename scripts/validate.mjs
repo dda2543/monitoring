@@ -546,6 +546,18 @@ const CONFIRMED_METRICS = new Set([
   'ifOutDiscards',
   'snmp_scrape_duration_seconds', 'snmp_scrape_pdus_returned', 'snmp_scrape_packets_retried',
   'scrape_response_size_bytes',
+  // Системные метрики RouterOS (тот же router.json, ряд «Система роутера»). Сняты тем же
+  // порядком 2026-12-25, но по job snmp_mikrotik_system: 186 имён из
+  // /api/v1/label/__name__/values?match[]={job="snmp_mikrotik_system"} и instant-прогон
+  // каждого запроса панели. Здесь снова только те имена, что стоят в панелях. Двух имён тут
+  // нет намеренно: mtxrCtTotalEntries убран --drop при сборке секрета (дублирует себя именем,
+  // экспортёр на нём отвечает 500), а mtxrWlRtabEntryCount отдаёт 0 при трёх ассоциированных
+  // клиентах — панель «Клиентов Wi-Fi» построена на count() по таблице mtxrWifiRegistration*.
+  'mtxrHlProcessorTemperature', 'mtxrHlActiveFan', 'mtxrBoardName', 'mtxrFirmwareVersion',
+  'mtxrLicLevel', 'mtxrDHCPLeaseCount', 'mtxrWifiRegistrationSignal',
+  'mtxrPartitionActive', 'mtxrPartitionRunning', 'mtxrPartitionVersion', 'mtxrPartitionSize',
+  'mtxrInterfaceStatsLinkDowns',
+  'snmp_scrape_walk_duration_seconds', 'scrape_timeout_seconds',
 ]);
 
 // Метрики проекта halogen (файл json/projects/halogen.json). Подтверждены не каталогом,
