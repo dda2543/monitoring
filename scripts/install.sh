@@ -43,6 +43,15 @@ PODMAN_VER="$(podman info --format '{{.Version.Version}}' 2>/dev/null || echo 0.
 
 log "хост: $(uname -s) $(uname -m), podman $PODMAN_VER"
 
+# Ревизия checkout'а на хосте. Устаревший checkout выглядит как сломанный скрипт: прогон
+# 2026-12-25 дал «Cannot find module scripts/snmp-config.mjs» на хосте, который стоял на
+# коммит до появления этого скрипта, — по этой строке это видно сразу, до разбора.
+if command -v git >/dev/null 2>&1 && git -C "$REPO_DIR" rev-parse --short HEAD >/dev/null 2>&1; then
+  REV="$(git -C "$REPO_DIR" rev-parse --short HEAD)"
+  [ -z "$(git -C "$REPO_DIR" status --porcelain)" ] || REV="$REV, есть незакоммиченные правки"
+  log "репозиторий: $REV"
+fi
+
 node "$REPO_DIR/scripts/validate.mjs" || die "валидация манифестов не прошла — сначала исправьте ошибки"
 
 # --- конфигурация хоста -------------------------------------------------
