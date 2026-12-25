@@ -2008,6 +2008,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "displayName": "${__field.labels.level}",
           "custom": {
             "drawStyle": "bars",
             "lineWidth": 1,
