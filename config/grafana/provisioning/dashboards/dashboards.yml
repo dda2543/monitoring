@@ -22,6 +22,23 @@ providers:
       # проверяет scripts/validate.mjs, на uid позже заведутся алерт-правила и ссылки.
       path: /etc/grafana/provisioning/dashboards/json/stand
 
+  # Наблюдаемые устройства — третья папка, а не раздел внутри двух существующих. У
+  # stand/ («сам стенд») и projects/ («чужие метрики, приехавшие remote_write'ом») свои
+  # селекторы и своя ответственность; у устройств третья схема (device=/job=), и в любой
+  # из чужих папок они выглядели бы случайными. Решено владельцем 2026-12-25 вместе с
+  # первым таким дашбордом (роутер по SNMP).
+  - name: monitoring-devices
+    orgId: 1
+    folder: Устройства
+    type: file
+    disableDeletion: true
+    updateIntervalSeconds: 60
+    allowUiUpdates: false
+    options:
+      # Один файл = одно устройство, uid = имя файла = значение лейбла device
+      # (порядок и проверка — json/devices/README.md).
+      path: /etc/grafana/provisioning/dashboards/json/devices
+
   - name: monitoring-projects
     orgId: 1
     folder: Проекты

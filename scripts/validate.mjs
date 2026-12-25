@@ -655,6 +655,8 @@ function checkDashboards(dashDir, providers) {
     const short = rel(file);
     // Дашборды проектов строятся по метрикам чужих стендов на общей приёмной VM.
     const isProjectFile = short.includes(path.join('json', 'projects'));
+    // Третья папка — наблюдаемые устройства, у них своя схема селекторов (README каталога).
+    const isDeviceFile = short.includes(path.join('json', 'devices'));
     const raw = readFileSync(file, 'utf8');
     raw.split(/\r?\n/).forEach((line, i) => {
       for (const [re, why] of DASH_FORBIDDEN) {
@@ -705,6 +707,12 @@ function checkDashboards(dashDir, providers) {
         // это ошибка, а не предупреждение (каталог метрик halogen-стека, §2 и §11 п. 7).
         if (isProjectFile && !/(cluster|project)\s*=/.test(String(t.expr))) {
           err(short, `${label}: запрос без cluster="…" или project="…" — приёмник общий, без фильтра проекта в график поедат чужие серии`);
+        }
+        // То же для устройств: sum(rate(ifHCInOctets[5m])) без фильтра — исправный
+        // график, в котором лежат интерфейсы всех устройств базы (и всех, кто придёт
+        // в неё позже). Каталог и правило — json/devices/README.md.
+        if (isDeviceFile && !/(device|job)\s*=/.test(String(t.expr))) {
+          err(short, `${label}: запрос без device="…" или job="…" — приёмник общий, без фильтра устройства в график поедат серии других устройств`);
         }
         for (const name of metricNames(String(t.expr))) {
           if (!CONFIRMED_METRICS.has(name)) {
