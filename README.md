@@ -963,11 +963,83 @@ count({job="snmp_mikrotik_system"})
 
 ## VictoriaLogs в Grafana
 
-Нужен плагин `victorialogs-datasource`. Он не ставится автоматически: `download.grafana.com`
-закрыт, а скачивание плагинов в рантайме — ещё и канал доставки кода в контейнер.
-Порядок: скачать zip на машине с доступом, положить в `grafana-data/plugins/victorialogs-datasource/`,
-раскомментировать datasource в `config/grafana/provisioning/datasources/datasources.yml`,
-перезапустить Grafana.
+Панели по логам требует плагин `victoriametrics-logs-datasource`. Реестр Grafana
+(`download.grafana.com`) закрыт политикой, образ read-only, и скачивание плагинов в рантайме
+было бы каналом доставки кода в контейнер — поэтому плагин кладёт человек, офлайн.
+`config/grafana/provisioning/datasources/datasources.yml` уже содержит блок `victorialogs`
+(тип `victoriametrics-logs-datasource`, url `http://victorialogs:9428`): до появления
+плагина в volume Grafana держала бы такой datasource нездоровым, поэтому порядок один —
+сначала архив, потом `git pull`, потом рестарт юнита.
+
+**Четыре имени, из которых важно одно.** Репозиторий на GitHub — `victorialogs-datasource`,
+архив релиза — `victoriametrics-logs-datasource-<версия>.zip`, каталог в `plugins/` обязан
+называться ровно как `"id"` из `plugin.json`, и только этот `"id"` пишется в `type`.
+Путаница коварна: на неизвестный `type` Grafana не ругается, datasource заводится и молча
+не работает.
+
+**Установка на хосте.** На хосте с 2026-12-25 лежит релиз v0.36.1. Команды ниже — один из
+способов: распаковщик выбирайте свой (на хосте нет `unzip`), важно одно — права из архива
+терять нельзя.
+
+```bash
+ZIP=~/victoriametrics-logs-datasource-v0.36.1.zip
+sha256sum "$ZIP"                                  # сверить с контрольной суммой релиза
+PLUG="$(podman volume inspect grafana-data --format '{{.Mountpoint}}')/plugins/victoriametrics-logs-datasource"
+mkdir -p "$PLUG"
+# распаковать с сохранением прав; на хосте нет unzip — чем умеете (bsdtar, 7z, перенос
+# с другой машины), но биты из архива терять нельзя
+bsdtar -xf "$ZIP" -C "$PLUG" --strip-components=1
+# rootless: содержимое volume принадлежит uid 472 из user namespace, поэтому права
+# правятся из того же namespace — обычный chown от логина получит EPERM
+podman unshare chown -R 472:472 "$PLUG"
+podman unshare chmod 755 "$PLUG"/victoriametrics_logs_backend_plugin_*
+systemctl --user restart grafana.service
+```
+
+Альтернатива для уже лежащих файлов — `chmod` из самого контейнера: процесс в нём работает
+под 472 и владельцу этих файлов, поэтому `podman exec grafana chmod 755 /var/lib/grafana/
+plugins/victoriametrics-logs-datasource/victoriametrics_logs_backend_plugin_*` работает без
+`podman unshare`.
+
+**`chmod 755` — не вежливость, а условие.** Плагин бэкендовый: Grafana при старте запускает
+процесс `victoriametrics_logs_backend_plugin_<goos>_<goarch>`, а бинарник без бита
+выполнения запустить нельзя. Распаковка архива по умолчанию часто отдаёт файлам 644/664 —
+на хосте 2026-12-25 так и вышло (`-rw-rw-r--` на 29-мегабайтном `…_linux_amd64`). Чем
+именно при этом отзывается журнал, ещё не сверялось, но datasource с незапущенным бэкендом
+здоровым не бывает. Проверить — `ls -l` в каталоге плагина (у бэкендов обязан быть `x`),
+полечить — `chmod 755` по маске выше. Каталог лежит в volume, поэтому переживает и рестарт,
+и пересоздание контейнера.
+
+**Рестарт юнита обязателен и после установки плагина, и после правки `datasources.yml`** —
+список datasource и список провайдеров дашбордов Grafana читает один раз при старте
+контейнера (подробности — «Обновление после git pull»).
+
+Проверка после рестарта:
+
+```bash
+journalctl --user -u grafana.service --since "2 min ago" --no-pager \
+  | grep -iE 'victoriametrics-logs|plugin.*(error|fail)|permission denied' | tail
+```
+
+в UI — «Save & test» на datasource VictoriaLogs обязан ответить успехом.
+
+**Что ещё видно из `plugin.json` установленного v0.36.1.** `backend: true` и
+`executable: victoriametrics_logs_backend_plugin` — отсюда и требование `+x` выше.
+`dependencies.grafanaDependency: ">=10.4.0"` — образ стенда (13.4.0) подходит. И
+`routes` с `reqRole: "Admin"` на `select`, `insert`, `delete`, `internal`, `metrics`,
+`flags`, `debug`: прокси-маршруты плагина закрыты для не-админов. Какие вызовы дашборда
+ходят именно через них, а не через общий `/api/ds/query`, мы не проверяли — но если
+заведёте читателя с ролью Viewer и увидите у него пустые логовые панели, смотреть нужно
+сюда.
+
+**LogsQL в панелях — тонкости, проверенные на нашей базе 2026-12-25:**
+
+* «поле существует» пишется `поле:*`; форма `_exists:поле` возвращает ноль;
+* фильтр по значению — `поле:значение`, форма `поле="значение"` отбивается в 400;
+* работают `| stats count() as n`, `| stats by (_time:1h, level)`, `| sort by (n) desc`,
+  `| limit N`;
+* фильтр по времени в запрос панели не пишут: диапазон приходит из time picker'а
+  Grafana параметрами start/end.
 
 ## Хранение
 

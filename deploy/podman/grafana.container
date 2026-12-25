@@ -26,7 +26,9 @@ Secret=grafana_admin_password,type=mount,target=/run/secrets/grafana_admin_passw
 Secret=grafana_secret_key,type=mount,target=/run/secrets/grafana_secret_key
 
 # --- минимум прав и никаких обращений наружу ---
-# Плагины не ставятся: реестр Grafana недоступен, и нам это выгодно — см. README.
+# Реестр плагинов закрыт, и это плюс: код в контейнер сам не приезжает. Плагин логов
+# (victoriametrics-logs-datasource) кладёт человек офлайн в volume grafana-data — порядок
+# и обязательный chmod +x на бэкенд-бинарник описаны в README, «VictoriaLogs в Grafana».
 Environment=GF_SECURITY_ADMIN_PASSWORD__FILE=/run/secrets/grafana_admin_password
 Environment=GF_SECURITY_SECRET_KEY__FILE=/run/secrets/grafana_secret_key
 Environment=GF_USERS_ALLOW_SIGN_UP=false
