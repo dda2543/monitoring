@@ -233,6 +233,15 @@ podman inspect victoria-metrics --format '{{join .Args " "}}' | tr ' ' '\n' | gr
 node scripts/metrics-inventory.mjs   # на хосте со стендом; вывод короткий, его пересылают целиком
 ```
 
+А будущий запрос панели прогоняют точечно `scripts/vm-query.mjs` — тем же путём, но по
+одному выражению: видно, сколько серий оно даёт и с какими лейблами. Пустой результат при
+этом означает «данных сейчас нет», а не «запрос неверный» — различает их код возврата.
+
+```bash
+node scripts/vm-query.mjs 'up{job="snmp_mikrotik_system"}' 'count({job="snmp_mikrotik_system"})'
+node scripts/vm-query.mjs --names '{job="snmp_mikrotik_system"}' --flat
+```
+
 Дашборды проектов кладутся в `json/projects/` — один файл на проект. Шаблон лежит рядом с
 расширением `.example`: Grafana грузит только `*.json`, а валидный шаблон в провижининге
 был бы лишним дашбордом.
@@ -882,5 +891,6 @@ scripts/install.sh            предпроверки хоста, секрет�
 scripts/pull-images.sh        образы: pull или офлайн-load
 scripts/smoke.mjs             health-проверки + сквозная проба
 scripts/metrics-inventory.mjs что реально лежит в VM (откуда брать имена для панелей)
+scripts/vm-query.mjs          instant-запрос к VM с хоста: проверить запрос панели до правки
 scripts/status.sh             состояние стенда
 ```
