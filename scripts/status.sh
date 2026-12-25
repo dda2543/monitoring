@@ -124,6 +124,33 @@ for unit_file in "$QUADLET_DIR"/*.container; do
 done
 [ "$stale" -eq 0 ] && echo "  (все примонтированные файлы старше контейнеров, которые их читают)"
 
+echo "=== провижининг Grafana: что перечиткой не берётся ==="
+# Отдельный случай, не похожий на раздел выше. У Grafana смонтирован КАТАЛОГ
+# provisioning, и новый дашборд внутри уже зарегистрированного пути провайдер и правда
+# подхватывает сам (updateIntervalSeconds=60). Но сам список провайдеров, datasource'ы и
+# правила алертов Grafana читает ОДИН РАЗ при старте контейнера: правка dashboards.yml
+# (новая папка-провайдер) или datasources/*.yml без рестарта юнита не применяется
+# никогда — «подождём минуту» здесь не работает в принципе.
+# Проверить и именованные файлы: .yml — это конфиг провижининга, .json — дашборды, они
+# применяются на ходу и ругани не стоят.
+prov_stale=0
+gcreated="$(podman inspect grafana --format '{{.Created}}' 2>/dev/null)"
+gcreated_s="$(date -d "$gcreated" +%s 2>/dev/null || echo 0)"
+if [ "$gcreated_s" -gt 0 ]; then
+  while IFS= read -r pf; do
+    pm="$(stat -c %Y "$pf" 2>/dev/null)" || continue
+    if [ "$pm" -gt "$gcreated_s" ]; then
+      printf '  ВНИМАНИЕ grafana: %s изменён позже, чем создан контейнер\n' "${pf#"$REPO_DIR"/}"
+      printf '           лечение: systemctl --user restart grafana.service (провижининг читается при старте)\n'
+      prov_stale=1
+    fi
+  done < <(find "$REPO_DIR/config/grafana/provisioning" -name '*.yml' -type f 2>/dev/null | sort)
+else
+  echo "  (контейнер grafana не виден — сравнение пропущено)"
+fi
+[ "$prov_stale" -eq 0 ] && [ "$gcreated_s" -gt 0 ] \
+  && echo "  (конфиги провижининга старше контейнера grafana)"
+
 echo "=== расхождение репозитория и установленных юнитов ==="
 # Юниты в $QUADLET_DIR — рендер из deploy/podman. Если после git pull их не пересобирали,
 # контейнеры работают со старыми сетями, лимитами и ретеншеном, оставаясь active:
