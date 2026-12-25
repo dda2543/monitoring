@@ -528,6 +528,17 @@ const CONFIRMED_METRICS = new Set([
   'process_resident_memory_bytes', 'go_memstats_alloc_bytes', 'go_goroutines',
   'vm_free_disk_space_bytes', 'vm_free_disk_space_limit_bytes',
   'vl_free_disk_space_bytes', 'vl_total_disk_space_bytes',
+  // Наблюдаемые устройства (json/devices/). Сняты не из документации RouterOS и не из
+  // snmp.yml, а из живой базы 2026-12-25: /api/v1/label/__name__/values?match[]
+  // ={job="snmp_mikrotik"} дал 47 имён (обход модуля if_mib: 20 интерфейсов, 741 PDU),
+  // и каждый запрос панели прогнан instant-запросом до правки. Здесь ровно те имена,
+  // которые стоят в панелях, — как выше. snmp_scrape_success среди них нет: в
+  // snmp-exporter v0.31 такой метрики не существует.
+  'ifOperStatus', 'ifAdminStatus', 'ifType_info', 'ifHighSpeed', 'ifMtu',
+  'ifHCInOctets', 'ifHCOutOctets', 'ifInErrors', 'ifInDiscards', 'ifOutErrors',
+  'ifOutDiscards',
+  'snmp_scrape_duration_seconds', 'snmp_scrape_pdus_returned', 'snmp_scrape_packets_retried',
+  'scrape_response_size_bytes',
 ]);
 
 // Метрики проекта halogen (файл json/projects/halogen.json). Подтверждены не каталогом,
