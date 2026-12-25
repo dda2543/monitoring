@@ -508,9 +508,15 @@ if (existsSync(scrapeFile)) {
 
 const dsFile = path.join(ROOT, 'config/grafana/provisioning/datasources/datasources.yml');
 const dsEntries = existsSync(dsFile) ? grafanaDatasources(dsFile) : [];
+// Типы datasource, которые стенд знает: нативный prometheus и плагин логов, который
+// человек кладёт в plugins/ офлайн. Проверяем «неизвестный тип», а не «это плагин логов»:
+// поймать надо опечатку в "id" — репозиторий плагина называется victorialogs-datasource,
+// а его "id" (его и писать в type) victoriametrics-logs-datasource, и перепутать их легко.
+// Grafana на неизвестный тип не падает: datasource заводится и молча остаётся нездоровым.
+const KNOWN_DS_TYPES = new Set(['prometheus', 'victoriametrics-logs-datasource']);
 for (const ds of dsEntries) {
-  if (ds.type === 'victorialogs-datasource') {
-    warn(rel(dsFile), `datasource «${ds.name}» требует плагин victorialogs-datasource (офлайн-установка, см. README)`);
+  if (ds.type && !KNOWN_DS_TYPES.has(ds.type)) {
+    warn(rel(dsFile), `datasource «${ds.name}»: тип «${ds.type}» Grafana знает, только если плагин с таким "id" лежит в plugins/ (офлайн-установка, см. README)`);
   }
   if (ds.url) {
     const host = ds.url.replace(/^\w+:\/\//, '').split(':')[0];
@@ -732,8 +738,13 @@ function checkDashboards(dashDir, providers) {
       const uid = panel.datasource?.uid;
       if (!uid) err(short, `${label}: нет datasource — панель поедет в datasource по умолчанию, а он может измениться`);
       else if (!KNOWN_DS_UIDS.has(uid)) err(short, `${label}: datasource «${uid}» не описан в provisioning/datasources`);
+      // PromQL-проверки ниже применимы только к prometheus-панелям. Панель логов читает
+      // LogsQL, и metricNames() приняла бы «stats» и «count» за имена метрик — журнал
+      // забился бы ложными «метрика не подтверждена инвентаризацией» при исправном запросе.
+      const dsType = panel.datasource?.type ?? 'prometheus';
       for (const t of panel.targets) {
         if (!t.expr || !String(t.expr).trim()) { warn(short, `${label}: пустой expr`); continue; }
+        if (dsType !== 'prometheus') continue;
         // Приёмник VM общий: в одной базе лежат серии стенда и чужих проектов. Запрос
         // без фильтра проекта выглядит исправным, но показывает чужие серии — поэтому
         // это ошибка, а не предупреждение (каталог метрик halogen-стека, §2 и §11 п. 7).
