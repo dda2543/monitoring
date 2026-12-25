@@ -478,7 +478,13 @@ if (existsSync(bbFile)) checkBlackboxKeys(bbFile);
 // snmp-exporter — `node scripts/snmp-config.mjs --list /tmp/snmp-full.yml` (замер
 // 2026-12-25, v0.31.0: if_mib и mikrotik есть, собранный конфиг — 34 549 байт). Офлайн их
 // не увидеть: snmp.yml лежит внутри образа и дособирается на хосте.
-const SNMP_MODULES_CONFIRMED = new Set(['if_mib', 'mikrotik']);
+//
+// `system` добавлен тем же порядком, а не «по документации»: файл v0.31.0 (2 111 876 байт,
+// он же источник сборки) прогнан тем же `--list` — среди 54 модулей `system` есть, и его
+// walk = 1.3.6.1.2.1.1 содержит sysName (строка 61801). Это про наличие модуля у
+// коллектора; отвечает ли на него конкретное устройство — другой вопрос и другая проверка
+// (README, «Зачем в сборе третий модуль»).
+const SNMP_MODULES_CONFIRMED = new Set(['if_mib', 'mikrotik', 'system']);
 
 const scrapeFile = path.join(ROOT, 'config/vm/scrape.yml');
 if (existsSync(scrapeFile)) {

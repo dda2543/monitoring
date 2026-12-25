@@ -708,7 +708,7 @@ RFC3164 с PRI, hostname и меткой времени:
 | контейнер коллектора | `deploy/podman/snmp-exporter.container` — `snmp-exporter:9116`, порт не публикуется |
 | доступ в LAN | `deploy/podman/lan-access.network` — не-internal, только этот контейнер |
 | доступ (community) | podman-секрет `snmp_config`, файла в репозитории нет; шаблон — `config/snmp/snmp-auths.example.yaml` |
-| форма запроса | `config/vm/scrape.yml`: job `snmp_mikrotik` (интерфейсы, модуль `if_mib`, 30 с) и job `snmp_mikrotik_system` (система, модуль `mikrotik`, 5 мин) |
+| форма запроса | `config/vm/scrape.yml`: job `snmp_mikrotik` (интерфейсы, модуль `if_mib`, 30 с), job `snmp_mikrotik_system` (система RouterOS, модуль `mikrotik`, 5 мин) и job `snmp_system` (RFC-группа `system`, 5 мин) — про последний абзац «sysName» ниже |
 | адреса устройств | `config/vm/targets/*.json` (в `.gitignore`), приезжают `file_sd` |
 
 ### 1. Конфиг коллектора — делает человек, один раз
@@ -732,7 +732,7 @@ podman run --rm --entrypoint cat "$IMG" /etc/snmp_exporter/snmp.yml > /tmp/snmp-
 node scripts/snmp-config.mjs --list /tmp/snmp-full.yml | head    # какие модули тут вообще есть
 
 cp config/snmp/snmp-auths.example.yaml ~/snmp-auths.yml          # и вписать свою community
-node scripts/snmp-config.mjs --in /tmp/snmp-full.yml --modules if_mib,mikrotik \
+node scripts/snmp-config.mjs --in /tmp/snmp-full.yml --modules if_mib,mikrotik,system \
      --auths ~/snmp-auths.yml --out ~/snmp.yml --drop mtxrCtTotalEntries
 # --drop стоит в этой команде не «на всякий случай»: без него v0.31.0 отвечает 500 на весь
 # обход mikrotik. Разбор — двумя абзацами ниже; если модулей или дропов станет больше,
@@ -775,7 +775,7 @@ VM при не-2xx тело выбрасывает.
   а реестр ругался дважды. Такие метрики убирают явно, `--drop`:
 
 ```bash
-node scripts/snmp-config.mjs --in /tmp/snmp-full.yml --modules if_mib,mikrotik \
+node scripts/snmp-config.mjs --in /tmp/snmp-full.yml --modules if_mib,mikrotik,system \
      --auths ~/snmp-auths.yml --out ~/snmp.yml --drop mtxrCtTotalEntries
 ```
 
@@ -807,6 +807,35 @@ node scripts/snmp-config.mjs --in /tmp/snmp-full.yml --modules if_mib,mikrotik \
 остальной стенд, пропустит коллектор (и не включит его в автозапуск, иначе на следующем
 старте хоста был бы краш-цикл) и напечатает, что сделать. Поднять потом —
 `systemctl --user start snmp-exporter.service && systemctl --user enable snmp-exporter.service`.
+
+**Зачем в сборе третий модуль — `system`.** Из него нужна ровно одна метрика, `sysName`
+(1.3.6.1.2.1.1.5). Ряд «Логи (syslog)» в `json/devices/router.json` обязан фильтровать
+строки по имени отправителя, а hostname конкретного устройства в репозиторий вписать
+нельзя (CLAUDE.md §5, «Переносимость») — значит дашборд должен брать это имя из метрик.
+Несёт ли `sysName` у RouterOS то же значение, что `/system identity` и что поле `hostname`
+в syslog-строках, — из песочницы не проверить, поэтому проверяется на хосте двумя командами
+ниже, до правки дашборда.
+
+Записей вида «имя системы» в `snmp-full.yaml` много, и первая ловушка — приватные MIB
+соседей: `chassisSystemName` из модуля `dell` (1.3.6.1.4.1.674.10892.5.4.300.10.1.15,
+«host name of the system chassis») выглядит ровно как то, что нужно, но enterprise 674 —
+это Dell, MikroTik на неё не ответит. Берут RFC-шную `sysName`.
+
+Вторая ловушка — имя метрики в базе. Строковые OID snmp_exporter кладёт в лейбл, а не в
+значение, и по уже собранному `mtxrBoardName` (в `snmp-full.yaml` тоже `DisplayString`)
+видно, что префикса `snmp_` при этом нет: в базе он лежит как
+`mtxrBoardName{mtxrBoardName="…"} 1`. От `system`-обхода по той же аналогии ждут
+`sysName{sysName="<identity>"} 1`, но это предсказание, а не факт — проверяют так:
+
+```bash
+# что устройство отвечает на module=system (путь тот же, что у проверок ниже)
+podman exec grafana wget -qO- \
+  'http://snmp-exporter:9116/snmp?target=<адрес>&module=system&auth=routeros&port=161' \
+  | grep -iE '^sysname|^snmp_sysname'
+# имя из метрик обязано совпасть с именем из логов, иначе фильтр дашборда будет пустым
+node scripts/vm-query.mjs 'sysName{device="router"}'
+node scripts/vl-tail.mjs --senders --since 24h
+```
 
 ### 2. Доступ на устройстве (MikroTik — настраивает владелец)
 

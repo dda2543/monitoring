@@ -185,6 +185,46 @@ scrape_configs:
       - target_label: __address__
         replacement: "snmp-exporter:9116"
 
+  # --- третий обход того же устройства: RFC-группа system (решение владельца 2026-12-25) ---
+  # Нужна ровно одна метрика — sysName (1.3.6.1.2.1.1.5). Она несёт `/system identity`
+  # устройства, тем же значением устройство подписывает и свои syslog-строки (поле hostname
+  # в VictoriaLogs), и только так дашборд может брать имя отправителя логов ИЗ МЕТРИК, а не
+  # из литерала: §5 «Переносимость» hostname конкретного устройства в трекаемых файлах
+  # запрещает, а без имени ряд «Логи (syslog)» в json/devices/router.json показывает логи
+  # всего стенда, а не роутера.
+  #
+  # Почему отдельным job'ом, а не вторым модулем у snmp_mikrotik_system: тот же разбор, что
+  # в шапке того job'а — `module=a,b` одним обходом коллектором не проверен, а два job'а
+  # дают ещё и отдельный `up`.
+  #
+  # Цена обхода — девять OID (sysDescr, sysObjectID, sysUpTime, sysContact, sysName,
+  # sysLocation, sysServices, sysORLastChange, sysOR*), то есть доли секунды: интервал 5m
+  # взят не из экономии, а потому что identity меняется реже прошивки. Потолок таймаута —
+  # как у if_mib-обхода: сам этот обход здесь не замерен, а глобальные 10s уже подводили
+  # (см. job snmp_mikrotik), поэтому потолок берётся с запасом, а не по расчёту.
+  #
+  # Порядок включения — как у любого модуля: сначала пересобрать секрет с `system` в
+  # --modules и рестартнуть коллектор, только потом `git pull` (README, «Метрики устройств
+  # по SNMP»). Job с модулем, которого в секрете ещё нет, даёт up=0 и «module not found».
+  - job_name: snmp_system
+    metrics_path: /snmp
+    params:
+      module: ["system"]
+      auth: ["routeros"]
+      port: ["161"]
+    scrape_interval: 5m
+    scrape_timeout: 25s
+    file_sd_configs:
+      - files:
+          - /etc/vm/targets/*.json
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: "snmp-exporter:9116"
+
   # --- шаблон следующего проекта (выключен) ---
   # Правила включения: цель вписана сюда, её хост — в deploy/allowed-targets.local.txt,
   # маршрут к цели получен (для blackbox — probe-egress; прочие адреса он не трогает).
