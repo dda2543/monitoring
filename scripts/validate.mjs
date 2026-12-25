@@ -642,11 +642,13 @@ const DASH_FORBIDDEN = [
 
 // Имена метрик из выражения: идентификатор перед «{» и одиночный идентификатор вне
 // селектора. Эвристика, достаточная для выражений, которые пишутся руками в панелях.
-// Группы matching (ignoring(...)/on(...)) вырезаются: их аргументы — имена лейблов,
-// а не метрик (sensor, chip), и без этого их сканял бы второй проход.
+// Группы matching (ignoring(...)/on(...)) и списки агрегации (by (...)/without (...))
+// вырезаются: их аргументы — имена лейблов, а не метрик (sensor, chip, ifName), и без
+// этого их сканял бы второй проход. Таблицы с joinByField сворачивают кадры именно
+// через sum by (лейбл), иначе линт ругался бы на ifAlias, ifType, mtxrPartitionName.
 function metricNames(expr) {
   const names = new Set();
-  const cleaned = expr.replace(/\b(?:ignoring|on)\s*\([^)]*\)/g, ' ');
+  const cleaned = expr.replace(/\b(?:ignoring|on|by|without)\s*\([^)]*\)/g, ' ');
   for (const m of cleaned.matchAll(/([a-zA-Z_:][a-zA-Z0-9_:]*)\s*\{/g)) names.add(m[1]);
   for (const m of cleaned.matchAll(/(?:^|[(,\s])([a-zA-Z_:][a-zA-Z0-9_:]*)(?=[)\s,]|$)/g)) {
     if (!PROM_FUNCS.has(m[1]) && !PROM_KEYWORDS.has(m[1])) names.add(m[1]);
